@@ -156,9 +156,18 @@ def waveform_timbre(s, rep):
                   feats[label]["flatness"] < 0.08 and feats[label]["pitch"] > 0,
                   f"flatness={feats[label]['flatness']:.3f} pitch={feats[label]['pitch']:.0f}")
     # BUZZ is a richer (poly) distortion: harmonically fuller than the pure tone.
-    rep.check("BUZZ richer than PURE (more harmonic content)",
-              feats["BUZZ"]["flatness"] > feats["PURE"]["flatness"] * 1.5,
-              f"BUZZ={feats['BUZZ']['flatness']:.3f} PURE={feats['PURE']['flatness']:.3f}")
+    # Measured as harmonic SPREAD = spectral centroid / fundamental: the 4-bit poly
+    # pattern gives a low buzz fundamental with energy far up its harmonic series.
+    # (This used to compare spectral flatness -- which only passed because BUZZ
+    # was SILENT on this note: AUDF 29 is a dead 4-bit-poly divider, see review A18.
+    # A near-silent noise floor is "flat".)
+    def spread(f):
+        return f["centroid"] / f["pitch"] if f["pitch"] > 0 else 0.0
+    rep.check("BUZZ audible with a pitched buzz (not the silent dead divider)",
+              feats["BUZZ"]["pitch"] > 0, f"pitch={feats['BUZZ']['pitch']:.0f}Hz")
+    rep.check("BUZZ richer than PURE (wider harmonic spread)",
+              spread(feats["BUZZ"]) > 2 * spread(feats["PURE"]),
+              f"BUZZ={spread(feats['BUZZ']):.1f} PURE={spread(feats['PURE']):.1f}")
     # NOISE is a poly distortion too — noticeably noisier than the pure tones
     # (in POKEY it is not necessarily flatter than BUZZ; both are non-pure).
     rep.check("NOISE noisier than the pure tones (poly distortion)",

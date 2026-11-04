@@ -50,16 +50,17 @@ pianina na dole. To wszystko — możesz grać.
 - **Panel (góra):** rzędy **gałek** i przełączników — to są regulatory brzmienia.
   Jeden regulator naraz jest **podświetlony** (jego etykieta narysowana w negatywie);
   to właśnie nim steruje joystick (albo klawisze strzałek).
-- **Nazwa dźwięku (prawy górny róg):** pokazuje aktualnie grany dźwięk, np. `C 4`.
+- **Nazwa dźwięku (prawy górny róg):** pokazuje aktualnie grany dźwięk, np. `C 4`
+  (albo `DRM`, gdy uderzasz klawisz perkusji).
 - **Wskaźniki VU:** paseczki, które zapalają się, pokazując, który z czterech
   głosów gra.
 - **Linia podpowiedzi** tuż nad klawiaturą pokazuje przydatne klawisze dla tego, co
-  właśnie robisz (np. `TAB=NEXT PAGE  OPTION=HOLD`).
+  właśnie robisz (np. `TAB=NEXT PAGE   OPTION=HOLD`).
 - **Klawiatura pianina (dół):** naciśnięty klawisz się podświetla.
 
 Panel ma **trzy strony**, pogrupowane według tego, co robią. Strony przełączasz
-klawiszem **Tab**, albo po prostu przewijasz zaznaczenie w górę/dół poza koniec
-strony, a ono samo przechodzi na następną.
+klawiszem **Tab** (**Shift+Tab** cofa o stronę), albo po prostu przewijasz
+zaznaczenie w górę/dół poza koniec strony, a ono samo przechodzi na następną.
 
 - **Strona 1 — Voice (głos):** sam instrument — fala, głośność, oktawa, zegar, LFO
   (vibrato), obwiednia (attack/decay/sustain/release) i oba regulatory arpeggiatora.
@@ -109,11 +110,11 @@ To cały interfejs. Graj dźwięk podczas kręcenia gałką, żeby słyszeć zmi
 robi się cichszy i głośniejszy.
 
 **Bez joysticka? Użyj klawiatury.** **Klawisze strzałek odwzorowują joystick**
-(góra/dół wybierają, lewo/prawo regulują). **Tab** przeskakuje na następną stronę.
-A każdy regulator ma jednoklawiszowy skrót — jego **podkreślona litera** od razu na
-niego przeskakuje (np. `V` → VOLUME, `D` → DECAY, `G` → GLIDE). Kilka używa
-**Shift+litera** (ich litera jest narysowana w negatywie zamiast podkreślona), np.
-`Shift+W` → WAVEFORM, `Shift+T` → TEMPO.
+(góra/dół wybierają, lewo/prawo regulują). **Tab** przeskakuje na następną stronę,
+a **Shift+Tab** na poprzednią. A każdy regulator ma jednoklawiszowy skrót — jego
+**podkreślona litera** od razu na niego przeskakuje (np. `V` → VOLUME, `D` → DECAY,
+`G` → GLIDE). Kilka używa **Shift+litera** (ich litera jest podkreślona i
+dodatkowo narysowana w negatywie), np. `Shift+W` → WAVEFORM, `Shift+T` → TEMPO.
 
 > W całym przewodniku „**wybierz X**” oznacza *przesuń podświetlenie na X* (joystick
 > w górę/dół, klawisze strzałek albo skrót literowy), a „**zwiększ/zmniejsz X**”
@@ -134,7 +135,8 @@ pojawia), **DECAY** (jak szybko opada do poziomu podtrzymania), **SUSTAIN**
 puszczeniu klawisza).
 
 **Zrób organy (od razu brzmi, trzyma się, szybko gaśnie):**
-1. Wybierz **ATTACK** i ustaw na **0**.
+1. Wybierz **ATTACK** i ustaw na **0** (0 = natychmiast: dźwięk startuje od razu
+   z pełną głośnością).
 2. Wybierz **SUSTAIN** i ustaw **wysoko** (12–15).
 3. Wybierz **RELEASE** i ustaw na **2–3**.
 4. Przytrzymaj klawisz — od razu jest głośny, trzyma się równo i szybko cichnie
@@ -159,17 +161,25 @@ puszczeniu klawisza).
 3. Ustaw **LFO DEPTH** z powrotem na **0**, by wyłączyć vibrato.
 
 Mała głębia + średnie tempo = delikatne migotanie. Duża głębia + wolne tempo =
-głębokie, powolne zaginanie wysokości.
+głębokie, powolne zaginanie wysokości. RATE i DEPTH są od siebie niezależne —
+nawet głębokie vibrato może być szybkie (RATE sięga od powolnego ~0,2 Hz do
+~10 Hz). Głębia jest dopasowana do wysokości każdego dźwięku, więc vibrato brzmi
+podobnie na całej klawiaturze.
 
 ### 5.3 Pogrub brzmienie (detune)
 
-**DETUNE** lekko rozstraja cztery głosy względem siebie, tak że dudnią ze sobą,
-dając gęste brzmienie z efektem chorus.
+**DETUNE** włącza **unisono**: każdy zagrany dźwięk brzmi na *dwóch* głosach,
+z których drugi jest lekko obniżony, więc dudnią ze sobą, dając gęste brzmienie z
+efektem chorus.
 
-1. Wybierz **DETUNE** i zwiększ do **8–12**.
-2. Zagraj kilka dźwięków szybko po sobie (żeby grał więcej niż jeden głos) —
-   usłyszysz migotanie/dudnienie. Niższe dźwięki dają ładny, powolny chorus.
-3. Ustaw DETUNE na **0**, by mieć czysty strój.
+1. Wybierz **DETUNE** (strona 2 — skrót `N`) i zwiększ do **4–10**.
+2. Zagraj pojedynczy dźwięk — usłyszysz migotanie/dudnienie. Wyższe DETUNE =
+   szybsze dudnienie; niższe dźwięki dają ładny, powolny chorus.
+3. Ustaw DETUNE na **0**, by każdy dźwięk grał jeden, czysto nastrojony głos.
+
+(Kompromis: skoro każdy dźwięk zajmuje dwa głosy, naraz może wybrzmiewać
+**o połowę mniej dźwięków** — 2 zamiast 4, albo 1 przy włączonej perkusji.
+Działa też z GLIDE, arpeggiatorem, sekwencerem i w trybie 16-BIT.)
 
 ### 5.4 Nastrój instrument (tryb 16-bit)
 
@@ -180,8 +190,10 @@ nieco rozstrojone. Aby uzyskać dokładny, czysty strój na całej klawiaturze:
 2. Ustaw na **16-BIT**.
 
 Teraz klawiatura jest nastrojona do stroju koncertowego i utrzymuje czysty strój
-nawet w wysokim rejestrze. (Kompromis: tryb 16-bit gra **dwa dźwięki naraz**
-zamiast czterech.) Wróć do **NORMAL**, by mieć jaśniejsze, 4-głosowe brzmienie
+nawet w wysokim rejestrze. Kompromisy: tryb 16-bit gra **dwa dźwięki naraz**
+zamiast czterech, a **HP FILTER, GLIDE, DRUM i RHYTHM w nim nie działają** — gdy
+CLOCK jest ustawiony na 16-BIT, ich etykiety są **przekreślone**. (LFO i DETUNE
+nadal działają.) Wróć do **NORMAL**, by mieć jaśniejsze, 4-głosowe brzmienie
 domyślne.
 
 ### 5.5 Solo z glissandem (portamento)
@@ -190,9 +202,14 @@ domyślne.
 
 1. Wybierz **GLIDE** (na stronie 2, FX / Patch — Tab raz, albo `G`).
 2. Zwiększ do **6–10**.
-3. Zagraj dźwięk, potem kolejny — wysokość płynnie się przesuwa. (Przy włączonym
-   glissandzie syntezator gra jeden dźwięk naraz, jak klasyczne mono-solo.)
+3. Zagraj dźwięk, potem kolejny — wysokość płynnie się przesuwa. Duże skoki
+   przesuwają się szybko, małe łagodnie, a drugi dźwięk nie jest atakowany od
+   nowa (legato). (Przy włączonym glissandzie syntezator gra jeden dźwięk naraz,
+   jak klasyczne mono-solo.)
 4. Ustaw GLIDE na **0**, by wrócić do zwykłych, natychmiastowych dźwięków.
+
+(GLIDE działa w trybach NORMAL i 15 kHz; w 16-BIT jest przekreślony i nic nie
+robi.)
 
 ### 5.6 Arpeggia
 
@@ -202,8 +219,9 @@ akordu.
 1. Wybierz **ARPEGGIO** (strona 1, Voice — skrót `A`) i zwiększ do około **8**.
 2. **Przytrzymaj** klawisz — usłyszysz 4-dźwiękowe arpeggio zbudowane na tym
    dźwięku. Wyższe ARPEGGIO = szybciej.
-3. Wybierz **ARP MODE** (tuż obok na stronie 1 — `Shift+A`) i wypróbuj wzory:
-   **UP**, **DOWN**, **MINOR**, **OCT** (skok o oktawę).
+3. Wybierz **ARP MODE** (tuż obok na stronie 1 — `Shift+A`) i wypróbuj wzory.
+   Gałka pokazuje numer: **0** = w górę, **1** = w dół, **2** = molowy,
+   **3** = skok o oktawę.
 4. Ustaw ARPEGGIO na **0**, by grać normalnie.
 
 ### 5.7 Rozjaśnij brzmienie (filtr górnoprzepustowy)
@@ -214,7 +232,9 @@ akordu.
 2. Zwiększaj — brzmienie staje się coraz cieńsze i jaśniejsze.
 3. Ustaw na **0**, by wyłączyć filtr.
 
-(Filtr obejmuje główny głos i działa w trybach NORMAL oraz 15 kHz.)
+(Filtr działa w trybach NORMAL oraz 15 kHz, nie w 16-BIT. Gdy jest włączony,
+syntezator gra **dwa dźwięki naraz** — oba przefiltrowane — bo dwa kanały służą
+za zegar filtra; przy włączonej również perkusji gra jeden dźwięk naraz.)
 
 ### 5.8 Dodaj perkusję
 
@@ -222,7 +242,9 @@ Jest osobny głos perkusyjny. Najpierw go **włącz**, potem **wyzwól**.
 
 1. Wybierz **DRUM** (strona 3, Sequencer — `Shift+D`) i zwiększ do około **8**. To
    włącza perkusję i ustawia, jak długo wybrzmiewa każde uderzenie. (Samo w sobie
-   nic jeszcze nie robi — trzeba je *wyzwolić*.)
+   nic jeszcze nie robi — trzeba je *wyzwolić*.) Gdy DRUM jest włączony, perkusja
+   zatrzymuje jeden kanał dla siebie, więc na melodię zostają trzy głosy zamiast
+   czterech.
 2. **Naciskaj klawisz `1`** — przy każdym naciśnięciu dostajesz uderzenie
    perkusji. Przy wyżej ustawionym DRUM uderzenia wybrzmiewają dłużej; nisko —
    są krótkie i suche.
@@ -230,7 +252,9 @@ Jest osobny głos perkusyjny. Najpierw go **włącz**, potem **wyzwól**.
 **Chcesz automatyczny rytm?**
 3. Wybierz **RHYTHM** (też na stronie 3 — `Shift+H`) i zwiększ. Teraz perkusja
    pulsuje sama, w tempie regulatora **TEMPO**. Wyższy RHYTHM = częstsze uderzenia.
-   Ustaw RHYTHM na **0**, by zatrzymać automatyczny rytm.
+   Ustaw RHYTHM na **0**, by zatrzymać automatyczny rytm. Gdy gra sekwencja,
+   RHYTHM liczy jej kroki, więc rytm trzyma się Twojej pętli i startuje razem z
+   nią po naciśnięciu START.
 
 > Jeśli zwiększysz DRUM (albo RHYTHM) i nic nie słyszysz: pamiętaj, że **DRUM
 > musi być powyżej 0**, żeby w ogóle włączyć perkusję, i nadal potrzebujesz
@@ -256,31 +280,45 @@ oznacza aktualnie grany krok.
 4. Naciśnij **START**, by zatrzymać odtwarzanie (i ponownie, by wznowić). Dostrój
    **TEMPO** wedle uznania.
 
-Granie kolejnych dźwięków podczas nagrywania **dogrywa** je do sekwencji
-(overdub), więc możesz budować ją warstwami.
+Dopóki nagrywanie jest uzbrojone, pętla kręci się dalej, a granie w kolejnych
+przebiegach **dogrywa** dźwięki do sekwencji (overdub), więc możesz budować ją
+warstwami: nowo uderzony dźwięk zastępuje to, co było na danym kroku, a
+przytrzymany dźwięk wypełnia tylko puste kroki. Gdy naciśniesz SELECT, by
+skończyć, nagranie jest zamknięte — **ponowne naciśnięcie SELECT zaczyna zupełnie
+nowe nagranie i czyści sekwencję**, więc wszystkie warstwy nagrywaj za jednym
+podejściem.
+
+Możesz też trzymać dźwięk na żywo nad grającą pętlą — sekwencja go nie ucina, a
+Twoje granie nie wycisza sekwencji.
 
 **Sposób precyzyjny — krok po kroku (wpisywanie krokowe):**
 1. Naciśnij **SELECT**, by uzbroić nagrywanie, a potem **START**, by *zatrzymać
    zegar*.
 2. Teraz każdy naciśnięty klawisz wypełnia **jeden krok** i przechodzi do
-   następnego. Buduj melodię dźwięk po dźwięku.
+   następnego. Buduj melodię dźwięk po dźwięku. **Spacja** wstawia pauzę (pusty
+   krok), a **Backspace** usuwa ostatni krok (linia podpowiedzi pokazuje
+   `SPACE=REST   BACKSPACE=UNDO`).
 3. Naciśnij **START**, by odtworzyć sekwencję.
 
 ### 5.10 Dodaj ścieżkę perkusji do sekwencji
 
-Gdy masz już nagraną melodię, dograj perkusję do tej samej sekwencji:
+Dograj perkusję do tej samej sekwencji co melodia — w **tej samej sesji
+nagrywania** (ponowne naciśnięcie SELECT wyczyściłoby sekwencję):
 
-1. Przy nagrywającym sekwencerze (w czasie rzeczywistym, z 5.9) upewnij się, że
-   **DRUM** jest zwiększony (jest tuż obok, na stronie Sequencer).
-2. **Naciskaj klawisz `1` na tych uderzeniach, na których chcesz mieć
-   perkusję.** Staną się uderzeniami perkusji w sekwencji.
-3. Zatrzymaj nagrywanie (**SELECT**). Odtwórz (**START**) — melodia i perkusja
+1. Najpierw zwiększ **DRUM** (jest tuż obok, na stronie Sequencer).
+2. Naciśnij **SELECT** i w pierwszym przebiegu zagraj melodię.
+3. **Nie rozbrajaj nagrywania** i w następnym przebiegu **naciskaj klawisz `1`
+   na tych uderzeniach, na których chcesz mieć perkusję.** Staną się uderzeniami
+   perkusji w sekwencji. Każdy krok mieści jedną rzecz, więc perkusję wstawiaj na
+   *pustych* krokach między dźwiękami — uderzenie na kroku z dźwiękiem zastępuje
+   ten dźwięk.
+4. Zatrzymaj nagrywanie (**SELECT**). Odtwórz (**START**) — melodia i perkusja
    grają razem z jednej pętli.
 
 ### 5.11 Zapisz i przywołaj brzmienia (presety)
 
 Są **4 sloty presetów**, wstępnie wypełnione brzmieniami startowymi (INIT, PAD,
-LEAD, ARP).
+LEAD, ARP). Brzmienie, które słyszysz po włączeniu, to slot 0, INIT.
 
 **Wczytaj preset:**
 1. Wybierz **PRESET** (strona 2, FX / Patch — `Shift+P`).
@@ -307,11 +345,13 @@ Teraz możesz w każdej chwili do niego wrócić, wybierając ten slot.
 **Klawiatura — nawigacja (działa bez joysticka)**
 - Klawisze strzałek — góra/dół wybierają regulator, lewo/prawo regulują
   (odwzorowują joystick)
-- **Tab** — przeskocz na następną stronę
+- **Tab** / **Shift+Tab** — przeskocz na następną / poprzednią stronę
 - **Return** — zapisz do wybranego slotu presetu (gdy zaznaczony jest PRESET)
+- **Spacja** / **Backspace** — przy wpisywaniu krokowym: wstaw pauzę / usuń
+  ostatni krok
 - **Podkreślona litera** regulatora od razu na niego przeskakuje (Shift+litera dla
-  zaznaczonych w negatywie), np. `V`→VOLUME, `C`→CLOCK, `A`→ARPEGGIO, `H`→HP FILTER,
-  `Shift+W`→WAVEFORM, `Shift+T`→TEMPO
+  tych, których litera jest też narysowana w negatywie), np. `V`→VOLUME,
+  `C`→CLOCK, `A`→ARPEGGIO, `H`→HP FILTER, `Shift+W`→WAVEFORM, `Shift+T`→TEMPO
 
 **Joystick (port 1)**
 - Góra / Dół — wybierz regulator (podświetlenie się przesuwa; strony przeskakują
@@ -351,6 +391,20 @@ wybrzmiewać razem.
 To domyślny zegar NORMAL (gra w wysokim rejestrze, a wysokie dźwięki są lekko
 rozstrojone). Ustaw **CLOCK** na **16-BIT**, by mieć dokładny, czysty strój.
 
+**Niektóre regulatory są przekreślone.**
+Jesteś w trybie 16-BIT: HP FILTER, GLIDE, DRUM i RHYTHM w nim nie działają. Przełącz
+CLOCK z powrotem na NORMAL albo 15 KHZ, by z nich korzystać.
+
+**Naraz brzmi mniej dźwięków, niż się spodziewałem.**
+DETUNE (unisono) zajmuje dwa głosy na dźwięk, DRUM zatrzymuje jeden kanał dla
+siebie, HP FILTER używa dwóch kanałów jako zegara, a 16-BIT łączy kanały w pary.
+Każde z nich zmniejsza liczbę dźwięków, które mogą brzmieć jednocześnie.
+
+**Nacisnąłem ponownie SELECT i moja sekwencja zniknęła.**
+Uzbrojenie SELECT zawsze czyści sekwencję i zaczyna nowe nagranie. Żeby dograć
+kolejne dźwięki albo perkusję, graj dalej, dopóki nagrywanie jest uzbrojone
+(zob. 5.9 / 5.10).
+
 **Moja melodia gra, ale przytrzymany dźwięk ciągle się ponawia / klika w pętli.**
 Trzymaj dźwięk dłużej podczas nagrywania — przytrzymane dźwięki zapisują się jako
 jedno uderzenie plus „przedłużenia” (ties), więc wybrzmiewają płynnie. Bardzo
@@ -368,6 +422,7 @@ zachowują swoją wysokość.
 
 **Sekwencer nie nagrywa perkusji.**
 Najpierw upewnij się, że **DRUM > 0**, a potem naciskaj `1` podczas nagrywania.
+(Nie w trybie 16-BIT.)
 
 ---
 
@@ -377,12 +432,14 @@ Najpierw upewnij się, że **DRUM > 0**, a potem naciskaj `1` podczas nagrywania
   gałkę, by na żywo słyszeć, co robi.
 - **Zacznij od presetu.** Wczytaj slot, który Ci się podoba (5.11), a potem
   modyfikuj od niego.
-- **Na czyste solo:** zegar 16-BIT + odrobina LFO DEPTH; dodaj HP FILTER, by
-  rozjaśnić, albo GLIDE dla glissand.
+- **Na czyste solo:** zegar 16-BIT + odrobina LFO DEPTH dla dokładnego stroju. Na
+  jaśniejsze albo ślizgające się solo zostań przy zegarze NORMAL i dodaj HP FILTER
+  albo GLIDE (żaden z nich nie działa w 16-BIT).
 - **Na pad:** wolny ATTACK i RELEASE, wysoki SUSTAIN, odrobina DETUNE,
   przytrzymane przez OPTION.
-- **Zbuduj groove:** nagraj krótką melodię (5.9), dograj ścieżkę perkusji (5.10),
-  ustaw TEMPO i niech pętla gra, a Ty graj do tego na wierzchu.
+- **Zbuduj groove:** nagraj krótką melodię (5.9) i, nie rozbrajając nagrywania,
+  dograj ścieżkę perkusji (5.10); ustaw TEMPO i niech pętla gra, a Ty graj do tego
+  na wierzchu.
 - **Zgubiłeś brzmienie, które miałeś?** Jeśli zapisałeś je do presetu (5.11), po
   prostu ponownie wybierz ten slot.
 

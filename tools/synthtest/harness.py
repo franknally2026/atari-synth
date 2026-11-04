@@ -297,9 +297,9 @@ class Synth:
         self.set("lastv", 3); self.set("held", 0xFF); self.set("prevheld", 0xFF)
         for i in range(4):
             self.set("vlevel", 0, i); self.set("vphase", 0, i)
-        # clear the LFO triangle so a deep-LFO scenario can't leak a residual
+        # reset the LFO phase so a deep-LFO scenario can't leak a residual
         # pitch offset into a later test (lfod alone decays it only slowly)
-        self.poke(0x0665, 0); self.poke(0x0668, 0)   # lfo_level_u, lfo_offset
+        self.poke(0x0665, 0); self.poke(0x0668, 0)   # lfo_phase, lfo_offset
         self.frame(2)
 
     def drain(self, limit=80, need=10):

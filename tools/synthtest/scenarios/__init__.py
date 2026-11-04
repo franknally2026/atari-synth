@@ -6,7 +6,7 @@ AUDIO_RECORD bridge command, so the framework degrades gracefully.
 """
 from . import (bridge, core, acoustic, combos, sequencer, arpmodes, portamento,
                drum, hpfilter, presets, stress, quantitative, timing, workflow,
-               input)
+               input, review2026)
 
 # (scenario, needs_audio). Sequencer behavioural checks don't need audio; only
 # its PCM playback check does.
@@ -113,4 +113,6 @@ REGISTRY = (
     # input scenarios run LAST: they poke cur_param/volume and overwrite preset
     # slot 0, so keeping them at the end avoids polluting earlier scenarios.
     + [(fn, False) for fn in input.SCENARIOS]
+    # deep-review regressions (docs/DEEP_REVIEW_2026-11.md); restore their state
+    + [(fn, False) for fn in review2026.SCENARIOS]
 )

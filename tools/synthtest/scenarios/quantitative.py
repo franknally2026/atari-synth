@@ -7,7 +7,7 @@ import numpy as np
 from .. import dsp, notes
 from ..harness import PH_ATTACK, PH_DECAY, PH_SUSTAIN, PH_RELEASE
 
-LFO_LEVEL_U = 0x0665
+LFO_PHASE = 0x0665
 LFO_OFFSET = 0x0668
 
 
@@ -15,7 +15,7 @@ def _hold(s, idx, mode=notes.MODE_NORMAL, wave=1, volume=13):
     s.set("clock15", mode); s.poke(0x0689, mode)
     s.set("wave", wave); s.set("volume", volume); s.set("sus", 14)
     s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)   # glide off
-    s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+    s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.set("vnote", idx, 0); s.set("vlevel", volume, 0)
@@ -81,10 +81,10 @@ def volume_monotonic(s, rep):
 
 
 def adsr_frame_timing(s, rep):
-    """The envelope advances exactly one level step every (rate+1) frames, for
-    ATTACK, DECAY and RELEASE — verified over the per-frame level timeline for
-    several rates. (The exact rate->time law, never quantitatively checked.)"""
-    rep.section("quant: ADSR steps every (rate+1) frames")
+    """The envelope's exact rate->time law, over the per-frame level timeline:
+    DECAY and RELEASE advance one level every (rate+1) frames; ATTACK n advances
+    one level every n frames (ATTACK 0 is instant -- see review2026.b1)."""
+    rep.section("quant: ADSR step timing (ATTACK n frames, DEC/REL rate+1)")
 
     def step_spacing(levels):
         chg = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
@@ -97,8 +97,8 @@ def adsr_frame_timing(s, rep):
             s.set("atk", r); s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
             s.set("vphase", PH_ATTACK, 0); s.set("vcount", 1, 0); s.set("held", 0)
             sp = step_spacing(s.timeline(8 * (r + 1) + 4, voices=(0,)).level(0))
-            ok = sp and all(x == r + 1 for x in sp[:6])
-            rep.check(f"ATTACK rate {r}: 1 step / {r+1} frames", ok, f"spacings={sp[:6]}")
+            ok = sp and all(x == r for x in sp[:6])
+            rep.check(f"ATTACK rate {r}: 1 step / {r} frames", ok, f"spacings={sp[:6]}")
             # RELEASE
             s.set("rel", r); s.set("vlevel", 15, 0); s.set("vphase", PH_RELEASE, 0)
             s.set("vcount", 1, 0); s.set("held", 0xFF)
@@ -136,13 +136,13 @@ def lfo_depth_monotonic(s, rep):
     with s.frozen("trigger_voices"):
         for lfod in (0, 4, 8, 12, 14):
             s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 12)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("detune", 0); s.set("lfod", lfod); s.set("lfor", 14)   # fast -> full cycles
             s.set("vnote", 0, 0); s.set("vlevel", 12, 0)
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
             af = s.timeline(120, voices=(0,)).audf(0)
             swings[lfod] = max(af) - min(af)
-        s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+        s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
     seq = [swings[d] for d in (0, 4, 8, 12, 14)]
     rep.check("depth 0 -> no AUDF swing", swings[0] <= 1, f"swing0={swings[0]}")
     rep.check("AUDF swing monotonic non-decreasing with depth",
@@ -168,7 +168,7 @@ def lfo_vibrato_16bit(s, rep):
     def swing(depth):
         with s.frozen("trigger_voices"):
             s.set("wave", 1); s.set("volume", 12); s.set("detune", 0)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("lfod", depth); s.set("lfor", 14)
             s.set("vnote", 24, 0); s.set("vlevel", 12, 0)
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -184,7 +184,7 @@ def lfo_vibrato_16bit(s, rep):
     def spread(det):
         with s.frozen("trigger_voices"):
             s.set("wave", 1); s.set("volume", 12); s.set("lfod", 0)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0); s.set("detune", det)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("detune", det)
             for i in range(2):
                 s.set("vnote", 24, i); s.set("vlevel", 12, i)
                 s.set("vphase", PH_SUSTAIN, i); s.set("vcount", 8, i)
@@ -206,7 +206,7 @@ def detune_beat_hz(s, rep):
     with s.frozen("trigger_voices"):
         for det in (8, 12, 15):
             s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 11)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
             s.set("sustain_ped", 1); s.set("detune", det)
             for i in range(2):
                 s.set("vnote", 0, i); s.set("vlevel", 12, i)

@@ -13,8 +13,8 @@ There are three verification layers, run in this order:
 | Layer | Tool | When | Needs emulator? | Checks |
 |---|---|---|---|---|
 | 1. Memory-map sanity | `tools/memcheck.py` | every build (wired into `build.sh`) | no | the binary can't corrupt itself at runtime |
-| 2. Behavioural harness (legacy) | `tools/verify_synth.py` | on demand | yes (headless) | 103 register/RAM/UI checks across 26 sections |
-| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | ~110 scenarios: real PCM sound analysis + frame-by-frame trajectories |
+| 2. Behavioural harness (legacy, unmaintained) | `tools/verify_synth.py` | historical only | yes (headless) | 103 register/RAM/UI checks across 26 sections |
+| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 154 scenarios: real PCM sound analysis + frame-by-frame trajectories |
 
 Plus one utility:
 
@@ -24,9 +24,22 @@ Plus one utility:
 
 All emulator-based layers drive **AltirraSDL** headless over **AltirraBridge**
 (JSON-IPC): they launch `AltirraSDL --bridge --headless`, read the bridge token
-file from the emulator log, boot `synth.xex`, then poke/peek RAM, inject input,
+file from the emulator log, boot the synth, then poke/peek RAM, inject input,
 step frames, take screenshots and record audio. No window ever opens; everything
 works in CI.
+
+**Which binary gets booted.** The shipping `synth.xex` runs with **all POKEY
+IRQs off** (`IRQEN`/`POKMSK` = 0 — required on real hardware, where the OS
+keyboard IRQ caused periodic clicks and a keyboard that stopped responding). But
+AltirraSDL's cooked-key bridge only releases an injected key to `KBCODE` while
+the keyboard IRQ is enabled (`IRQEN` bit 6). So `tools/synthtest` assembles its
+own test binary, **`synth_emu.xex` + `synth_emu.lst`**, with
+`mads synth.asm -d:EMU_KBD_IRQ=1` (keyboard IRQ on) and boots that. Its code
+layout is identical to the shipping build apart from that one immediate operand,
+and the matching listing keeps label addresses in sync. Both files are
+gitignored build products; **never ship `synth_emu.xex`** (the keyboard IRQ
+dead-keys real hardware). `tools/shot.py` and the legacy `tools/verify_synth.py`
+still boot the shipping `synth.xex`.
 
 ### Prerequisites
 
@@ -38,23 +51,29 @@ works in CI.
 * For the acoustic scenarios: an AltirraSDL build that includes the
   `AUDIO_RECORD` bridge command (see "The emulator side" below). Without it the
   framework still runs — PCM scenarios are *skipped and reported*, not failed.
-* Always build first: `./build.sh` (the tests resolve label addresses from
-  `synth.lst`, so it must match `synth.xex`).
+* `tools/synthtest` assembles `synth_emu.xex`/`synth_emu.lst` from `synth.asm`
+  itself at the start of every run (so its label addresses always match the
+  booted code). Still run `./build.sh` for the memcheck (layer 1) and for
+  anything that boots the shipping `synth.xex` (`tools/shot.py`).
 
 ### Quick reference — running everything
 
+Run from the repo root:
+
 ```sh
 ./build.sh                                 # assemble + memcheck (layer 1)
-python3 tools/verify_synth.py              # layer 2: 103 legacy checks
-python3 -m tools.synthtest.run             # layer 3: all scenarios
-python3 -m tools.synthtest.run acoustic    # only groups matching "acoustic"
+python3 -m tools.synthtest.run             # layer 3: all scenarios (~11 min with audio)
+python3 -m tools.synthtest.run sequencer   # only groups matching "sequencer"
 python3 -m tools.synthtest.run --no-audio  # skip PCM capture (timeline only)
 tools/shot.py                              # one screenshot of the booted UI
+python3 tools/verify_synth.py              # layer 2: legacy, unmaintained (see below)
 ```
 
 All test entry points exit non-zero on any failure (CI-friendly). Outputs land
-in `shots/` (screenshots, `emu.log`) and `shots/audio/` (captured WAVs) — both
-gitignored.
+in `shots/` (screenshots, `emu.log`) and `shots/audio/` (captured WAVs). Note
+that `shots/` **is tracked in git** (only `*.log` files are ignored), so a test
+run shows the regenerated PNGs/WAVs as modified — don't commit that churn by
+accident.
 
 ---
 
@@ -117,14 +136,15 @@ Coverage (section numbers as printed):
 | 25 | per-voice VU meters track envelope levels pixel-exactly |
 | 26 | real-time recording: lead-in, held note → one strike + ties, rests preserved, playback pitch fidelity, tie sustains without re-attack |
 
-**Status:** kept green, but new feature tests go into `tools/synthtest/`
-(layer 3), which migrated these checks onto a reusable framework and added the
-two things this file can't do: whole-trajectory assertions and real audio
-analysis. Note this harness predates the 3-page UI reorg (and the
-GLIDE/RHYTHM/ARPEGGIO renames): it drives the engine by RAM address and console
-input, so it stays valid, but its "2-page panel switch" check (section 23)
-reflects the older 2-page layout — the authoritative page/param-order coverage
-now lives in layer 3's `core.py` and the per-feature modules.
+**Status: legacy, not maintained.** All coverage now lives in
+`tools/synthtest/` (layer 3), which migrated these checks onto a reusable
+framework and added the two things this file can't do: whole-trajectory
+assertions and real audio analysis. Expect failures if you run it: it boots the
+**shipping** `synth.xex` (keyboard IRQ off), so its cooked-key checks can't
+inject keys; it predates the 3-page UI reorg (section 23 checks the old 2-page
+layout); and several sections encode engine behaviour that has since changed
+(e.g. section 17–18's fixed per-voice detune spread — DETUNE is now a unison
+pair; the old LFO/attack timings). Kept only as a historical reference.
 
 ---
 
@@ -159,7 +179,7 @@ trajectory**, not by single-instant register snapshots.
 ```
 tools/synthtest/
 ├── run.py        entry point + filtering + summary  (python3 -m tools.synthtest.run)
-├── harness.py    Synth: emulator lifecycle + all test primitives
+├── harness.py    Synth: builds synth_emu.xex, emulator lifecycle + all test primitives
 ├── scenario.py   Timeline, Reporter, assert_* helpers, combo-matrix generator
 ├── dsp.py        PCM analysis (numpy): pitch, spectrum, envelope, modulation…
 ├── notes.py      pitch maths; predicts the Hz POKEY *should* emit
@@ -233,7 +253,7 @@ A scenario that raises is recorded as a failure, not a crash of the run.
 
 ### Scenario catalogue (what is actually tested)
 
-Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — ~110
+Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — 154
 scenarios, several hundred individual checks. Param/page coverage tracks the
 current 3-page layout (Page 1 Voice, Page 2 FX/Patch, Page 3 Sequencer) and the
 GLIDE/RHYTHM/ARPEGGIO names. By module:
@@ -272,12 +292,17 @@ Plus the `clock_switch_voice_wrap` regression: a stale `last_voice` from a
 4-voice NORMAL session must wrap when 16-bit drops the limit to 2 (used to
 silence the note and corrupt voice RAM).
 
-**`sequencer.py`:** START transport; a 16-step pattern visits all steps and
-triggers each note; step-entry recording grows the loop length; playback wraps
-within the *recorded* length; real-time record (SELECT): lead-in lands on step
-0, a held note records as one strike + `$FE` ties; ties play back as one
-sustained note with no re-attack blips (timeline); a recorded pattern is
-audibly played back with multiple pitches (PCM).
+**`sequencer.py`:** START transport; arming SELECT clears the pattern and
+starts the clock; a 16-step pattern visits all steps and triggers each note;
+step-entry recording grows the loop length; playback wraps within the
+*recorded* length; real-time record (SELECT): lead-in lands on step 0, a held
+note records as one strike + `$FE` ties; existing notes keep playing while armed
+and a later pass overdubs without erasing them (within one armed session); a
+tapped `'1'` records a `$FD` drum step (a held `'1'` is one hit, not ties); rest
+steps release the note; ties play back as one sustained note with no re-attack
+blips (timeline); step-grid glyphs and the play-head marker; a recorded pattern
+(melody, held note, drums) is audibly played back (PCM), and an armed-but-empty
+pattern stays silent.
 
 **`arpmodes.py`:** ARPMODE param (default/clamp/label/page); each mode's
 *ordered* pattern — UP `[24,28,31,36]`, DOWN reversed, MINOR (minor 3rd), OCT
@@ -294,7 +319,8 @@ instant, polyphonic.
 **`drum.py`:** param default/clamp/nav/label (DRUM and RHYTHM live on page 3,
 the Sequencer page); `$FD` sequencer step fires a channel-4 hit; the `'1'` key
 fires a live hit (and does nothing with DRUM off); drum steps record into the
-pattern and fire on playback (drum lane); RHYTHM param + free-running auto-beat
+pattern and fire on playback (drum lane); with DRUM on, melody notes never take
+voice 3 (channel 4 is reserved); RHYTHM param + free-running auto-beat
 (more frequent at higher values, off at 0); the hit decays monotonically from
 ~15 to silence at the fixed noise
 pitch; DRUM 0 silences a ringing hit; the hit is acoustically a decaying
@@ -304,7 +330,8 @@ the spectrum while ch4 rings).
 
 **`hpfilter.py`:** the HP FILTER param on page 2, the FX/Patch page
 (default/clamp/label); HPF>0 sets AUDCTL bit 2 with channel 3 as the *silent*
-cutoff clock at `(16-HPF)*4`;
+cutoff clock at `(16-HPF)*4` (with DRUM off the engine also sets bit 1 and uses
+channel 4 to filter voice 1 — covered by `review2026.a2_hpf_every_note_sounds`);
 **acoustic flagship** — the low fundamental disappears from the spectrum and
 the centroid rises; higher HPF = brighter; cleanly disabled in 16-bit mode
 (channel 3 is a joined pair there).
@@ -313,12 +340,14 @@ the centroid rises; higher HPF = brighter; cleanly disabled in 16-bit mode
 patch (values verified against `synth.asm`'s factory bank); the 4 factory
 patches are distinct 18-param signatures; FIRE saves the current sound into
 the slot and survives a switch-away-and-back; presets are acoustically
-different (INIT pure vs LEAD square+HP flatness gap).
+different (INIT's plain tone vs LEAD's high-passed square — a flatness gap).
 
 **`stress.py` — boundaries, thrashing, conflicting effects, integrity:**
-lowest/highest table notes + the chromatic clamp at idx 64; deep LFO on a high
-note wraps 8-bit AUDF (documented glitch) *and* recovers cleanly; clock-mode
-thrashing every frame with voices live, then a fresh note still sounds;
+lowest/highest table notes + the chromatic clamp at idx 64; a deep LFO on a
+high note never wraps 8-bit AUDF (the vibrato is scaled to the note and
+clamped) and switching it off restores the exact note AUDF; clock-mode
+thrashing every frame with voices live, then a fresh note still sounds; a note
+held across a clock change re-triggers in the new mode;
 portamento+arp coexist; the mega-stack (BUZZ+detune+LFO+HP+pedal) stays
 audible with no level collapse; degenerate patterns (all-drum fires, all-tie
 strikes nothing, all-rest silent); extreme ADSR (sus=0 blip, atk=15 crawl);
@@ -357,6 +386,27 @@ and a full user session (build patch A → save → record+play pattern B → lo
 different factory patch C ≠ A → reload the slot D ≈ A acoustically — the
 round-trip preserves the *sound*, not just the RAM bytes).
 
+**`input.py` — the laptop-play controls (run near the end; they poke
+`cur_param`/VOLUME and overwrite preset slot 0):** Up/Down auto-repeat; Tab page
+flip; arrow keys mirror the joystick; plain-letter and Shift+letter shortcuts
+jump to their params; inert params are struck through in 16-bit; preset names
+and the `SAVED` flash; Return saves the selected preset.
+
+**`review2026.py` — one regression per fix from the November-2026 deep review
+(`docs/DEEP_REVIEW_2026-11.md`), registered last, 18 scenarios:** switching
+CLOCK to 16-BIT leaves `SKCTL`/`IRQEN` untouched (A1, runs last); with HP
+FILTER every note sounds (A2); live key and sequencer have separate gates (A3/A5);
+the drum key is never arpeggiated (A4); vibrato never wraps on high notes (A6/B2);
+the NOTE field shows `DRM` for the drum key (A7); 9-letter labels keep their
+last letter (A8); GLIDE is ignored in 16-bit and both voices are used (A10);
+DETUNE unison pairs with an in-tune base voice (A11/B3); the preset bank is
+clear of DOS at `$6180` (A13); a step-entry edit after a real-time take keeps
+the 16-step loop (A14); BUZZ steps off its silent dividers, e.g. the Q-key C (A18);
+ATTACK 0 is instant (B1); LFO RATE is independent of
+DEPTH (B2); GLIDE crosses big leaps quickly and is legato (B4); RHYTHM locks to
+the sequencer steps (B5); Shift+Tab goes to the previous page (C1); Space/
+Backspace enter a rest / undo in step entry (C2).
+
 **`combos.py` — the combination matrix:** curated musical presets (pad, lead,
 fat-arp, buzzy, and the original user case `sus3+lfo7+arp2`) each audible and
 sustained; the automated **pairwise** matrix driven through the real trigger
@@ -375,7 +425,7 @@ These are the load-bearing tricks; reuse them rather than reinventing:
   `held_key(semitone)` (freezes `read_keyboard`, sets `note_idx`; exercises
   the real trigger path incl. octave/arp/porta).
 * **Deterministic starts** — `reset_voices()` before key-driven tests; idle all
-  voices and zero the LFO counter+offset (`$0665`/`$0668`) before pitch
+  voices and zero the LFO phase+offset (`$0665`/`$0668`) before pitch
   measurements (a residual LFO offset decays only slowly and skews AUDF).
 * **Clock-mode pokes** — set both `clock15` *and* `prev_clkm` (`$0689`): equal
   values suppress the engine's mode-change voice reset; unequal force it.

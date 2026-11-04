@@ -3,9 +3,10 @@
   #2  Up/Down navigation auto-repeat (was edge-only; L/R adjust already repeated)
   #5  arrow keys mirror the joystick, Tab cycles pages, Return saves a preset.
 
-The Atari arrow keys are Ctrl + the -/=/+/* keys; Ctrl sets KBCODE bit6 ($40), so
-they arrive UNMASKED as $4E/$4F/$46/$47 (Up/Down/Left/Right). read_navkeys decodes
-them into kbd_dir, which update_input ORs into the joystick bits -> identical
+On real hardware the arrow keys read as the BARE base codes $0E/$0F/$06/$07
+(Up/Down/Left/Right) and Shift sets KBCODE bit6; the emulator bridge delivers them
+with a modifier bit instead. read_navkeys masks KBCODE to the base code (#$3F), so
+both work, and decodes the arrows into kbd_dir, which update_input ORs into the joystick bits -> identical
 nav/adjust/auto-repeat. Cooked keys land with variable latency, so key checks
 inject then scan frames for the watched address to change (like Synth.play()).
 """
@@ -14,7 +15,7 @@ CUR = 0x0600        # cur_param
 PAGE = 0x068D       # current panel page
 NAV_PREV = 0x06CF   # read_navkeys edge-detect latch
 PRESET_SLOT = 0x06C5
-BANK = 0x0700       # preset bank: slot * 18 saved bytes
+BANK = 0x6180       # preset bank: slot * 18 saved bytes
 VOL = 1             # VOLUME param index (saved at slot offset +1)
 
 
