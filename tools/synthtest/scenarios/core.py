@@ -141,7 +141,8 @@ def gr8_ui(s, rep):
     dl = s.label_addr("dlist")
     sdl = s.peek(0x0230) | (s.peek(0x0231) << 8)
     rep.check("display list installed", sdl == dl, f"{sdl:04X}!={dl:04X}")
-    rep.check("SDMCTL=$22", s.peek(0x022F) == 0x22, hex(s.peek(0x022F)))
+    rep.check("SDMCTL=$3A (screen + player DMA, single-line PM)", s.peek(0x022F) == 0x3A,
+              hex(s.peek(0x022F)))
     # VOLUME number cell is an 8-scanline glyph at byte col 13, scan 36 (read
     # the column vertically, one byte per scanline — not 8 bytes across).
     def glyph_col(col, scan):
@@ -164,7 +165,8 @@ def param_nav_and_clamp(s, rep):
         s.joy(0, "down"); s.frame(3); s.joy(0, "centre"); s.frame(3)
     rep.check("DOWN x5 -> LFO DEPTH (param 5)", s.get("curparam") == 5, s.get("curparam"))
     # clamp: RIGHT to max, LEFT to min, for a representative spread of params
-    for pidx, name, hi_exp in [(1, "VOLUME", 15), (2, "OCTAVE", 4),
+    for pidx, name, hi_exp in [(1, "VOLUME", 15), (2, "OCTAVE", 2),   # NORMAL clock: capped at +0 (P3)
+                              
                                (4, "LFO RATE", 15), (6, "ATTACK", 15), (8, "SUSTAIN", 15),
                                (10, "ARPEGGIO", 15), (11, "ARP MODE", 3)]:
         s.set("curparam", pidx); s.frame(2)

@@ -11,7 +11,7 @@ LFO_PHASE = 0x0665
 LFO_OFFSET = 0x0668
 
 
-def _hold(s, idx, mode=notes.MODE_NORMAL, wave=1, volume=13):
+def _hold(s, idx, mode=notes.MODE_NORMAL, wave=0, volume=13):
     s.set("clock15", mode); s.poke(0x0689, mode)
     s.set("wave", wave); s.set("volume", volume); s.set("sus", 14)
     s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)   # glide off
@@ -66,7 +66,7 @@ def volume_monotonic(s, rep):
     rep.section("quant: loudness monotonic across all 16 levels")
     rms = []
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 15)
+        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 15)
         for lvl in range(16):
             # hold an EXACT emitted level: RELEASE phase with a long count keeps
             # voice_level at our poke (SUSTAIN would overwrite it with sus_clamp)
@@ -135,7 +135,7 @@ def lfo_depth_monotonic(s, rep):
     swings = {}
     with s.frozen("trigger_voices"):
         for lfod in (0, 4, 8, 12, 14):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 12)
+            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("detune", 0); s.set("lfod", lfod); s.set("lfor", 14)   # fast -> full cycles
             s.set("vnote", 0, 0); s.set("vlevel", 12, 0)
@@ -167,7 +167,7 @@ def lfo_vibrato_16bit(s, rep):
 
     def swing(depth):
         with s.frozen("trigger_voices"):
-            s.set("wave", 1); s.set("volume", 12); s.set("detune", 0)
+            s.set("wave", 0); s.set("volume", 12); s.set("detune", 0)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("lfod", depth); s.set("lfor", 14)
             s.set("vnote", 24, 0); s.set("vlevel", 12, 0)
@@ -183,7 +183,7 @@ def lfo_vibrato_16bit(s, rep):
     # detune: voice 1's 16-bit AUDF must differ from voice 0's (a beat); off -> equal
     def spread(det):
         with s.frozen("trigger_voices"):
-            s.set("wave", 1); s.set("volume", 12); s.set("lfod", 0)
+            s.set("wave", 0); s.set("volume", 12); s.set("lfod", 0)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("detune", det)
             for i in range(2):
                 s.set("vnote", 24, i); s.set("vlevel", 12, i)
@@ -205,7 +205,7 @@ def detune_beat_hz(s, rep):
     results = []
     with s.frozen("trigger_voices"):
         for det in (8, 12, 15):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 11)
+            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 11)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
             s.set("sustain_ped", 1); s.set("detune", det)
             for i in range(2):
@@ -227,26 +227,30 @@ def detune_beat_hz(s, rep):
 
 
 def waveform_harmonics(s, rep):
-    """SQUARE is odd-harmonic dominant; SQUARE and PURE are the same pure-tone
-    distortion (near-identical spectra); BUZZ/NOISE are the poly distortions."""
-    rep.section("quant: waveform harmonic identity (odd_even, SQUARE==PURE)")
+    """SQUARE is odd-harmonic dominant; GRIT (5-bit poly, replaced PURE which
+    was the same distortion as SQUARE) is a different spectrum; BUZZ/NOISE are
+    the other poly distortions."""
+    rep.section("quant: waveform harmonic identity (odd_even, GRIT != SQUARE)")
     feats = {}
     with s.frozen("trigger_voices"):
-        for wave, name in [(0, "SQUARE"), (1, "PURE"), (2, "BUZZ"), (3, "NOISE")]:
+        for wave, name in [(0, "SQUARE"), (1, "GRIT"), (2, "BUZZ"), (3, "NOISE")]:
             _hold(s, 12, wave=wave)               # idx 12: mid pitch, harmonics resolvable
             c = s.capture(f"harm_{name}", 26)
             feats[name] = (dsp.spectral_features(c), dsp.median_pitch(c))
-    sq, pu = feats["SQUARE"][0], feats["PURE"][0]
+    sq, gr = feats["SQUARE"][0], feats["GRIT"][0]
     rep.check("SQUARE is odd-harmonic dominant (odd_even>3)",
               sq["odd_even"] is not None and sq["odd_even"] > 3,
               f"odd_even={sq['odd_even']}")
-    rep.check("SQUARE and PURE are the same pure-tone distortion (close flatness)",
-              abs(sq["flatness"] - pu["flatness"]) < 0.03,
-              f"SQ={sq['flatness']:.3f} PU={pu['flatness']:.3f}")
-    rep.check("BUZZ/NOISE poly distortions differ from PURE",
-              feats["BUZZ"][0]["flatness"] > pu["flatness"] * 1.5
-              and feats["NOISE"][0]["flatness"] > pu["flatness"] * 1.5,
+    rep.check("GRIT is not the square's spectrum (centroid or pitch differ)",
+              abs(gr["centroid"] - sq["centroid"]) > 0.2 * sq["centroid"]
+              or abs(feats["GRIT"][1] - feats["SQUARE"][1]) > 0.1 * feats["SQUARE"][1],
+              f"centroid SQ={sq['centroid']:.0f} GR={gr['centroid']:.0f} "
+              f"pitch SQ={feats['SQUARE'][1]:.0f} GR={feats['GRIT'][1]:.0f}")
+    rep.check("BUZZ/NOISE poly distortions differ from SQUARE",
+              feats["BUZZ"][0]["flatness"] > sq["flatness"] * 1.5
+              and feats["NOISE"][0]["flatness"] > sq["flatness"] * 1.5,
               f"BUZZ={feats['BUZZ'][0]['flatness']:.3f} NOISE={feats['NOISE'][0]['flatness']:.3f}")
+
 
 
 SCENARIOS = [

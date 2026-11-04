@@ -21,12 +21,13 @@ def note_range_extremes(s, rep):
     rather than poking a frozen voice — the old frozen-poke approach was flaky after
     joystick-heavy predecessors (an emulator-state artifact, not an engine bug)."""
     rep.section("stress: note-range extremes + chromatic clamp")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.poke(GLIDE, 0)
     s.poke(0x0665, 0); s.poke(0x0668, 0)   # zero LFO phase+offset (clean AUDF)
     chrom = notes.chromatic()
     # octave_base = [0,12,24,36,48]: (octave, semitone) -> absolute idx
-    for octv, semi, idx in [(0, 0, 0), (4, 16, 64)]:    # lowest, highest table entry
+    # 8-bit modes cap OCTAVE at +0 (P3), so the highest reachable entry is 2*12+16
+    for octv, semi, idx in [(0, 0, 0), (2, 16, 40)]:    # lowest, highest reachable
         s.set("octave", octv)
         with s.held_key(semi):
             s.frame(6)
@@ -35,8 +36,9 @@ def note_range_extremes(s, rep):
             rep.check(f"idx {idx} emits its AUDF ({chrom[idx]}) and sounds",
                       hv != 0xFF and f == chrom[idx] and c != 0,
                       f"voice={hv} AUDF={f} AUDC={c:#x}")
-    # clamp: octave 4 (base 48) + a high semitone must clamp the absolute note
-    # to 64 (the last table entry), not index past it.
+    # clamp: octave 4 (base 48, 16-BIT only) + a high semitone must clamp the
+    # absolute note to 64 (the last table entry), not index past it.
+    s.set("clock15", 2); s.poke(0x0689, 2); s.frame(15)
     s.set("octave", 4)
     with s.held_key(20):                      # 48 + 20 = 68 -> clamp to 64
         s.frame(4)
@@ -44,6 +46,7 @@ def note_range_extremes(s, rep):
         vn = s.get("vnote", held) if held != 0xFF else -1
         rep.check("note past the table clamps to idx 64", vn == 64, f"vnote={vn}")
     s.set("octave", 2)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(15)
 
 
 def lfo_audf_overflow(s, rep):
@@ -54,7 +57,7 @@ def lfo_audf_overflow(s, rep):
     pitch (no permanent corruption)."""
     rep.section("stress: deep LFO on a high note never wraps AUDF (+ recovery)")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
         s.set("sus", 14); s.set("detune", 0)
         s.set("vnote", 60, 0); s.set("vlevel", 13, 0)   # AUDF ~3 (very high)
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -78,7 +81,7 @@ def rapid_clock_switch(s, rep):
     fresh note plays correctly afterward (the NORMAL<->16-bit vlimit wrap)."""
     rep.section("stress: rapid clock-mode switching while playing")
     with s.frozen("trigger_voices"):
-        s.set("wave", 1); s.set("volume", 13); s.set("sus", 14); s.set("lastv", 3)
+        s.set("wave", 0); s.set("volume", 13); s.set("sus", 14); s.set("lastv", 3)
         for i in range(4):
             s.set("vnote", 24, i); s.set("vlevel", 12, i)
             s.set("vphase", PH_SUSTAIN, i); s.set("vcount", 8, i)
@@ -109,7 +112,7 @@ def note_held_across_clock_change(s, rep):
     rapid_clock_switch missed this because it re-pressed a FRESH note after the storm,
     which always re-triggers; the bug only bites a note held ACROSS the change."""
     rep.section("stress: a held note survives a CLOCK-mode change")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 14); s.set("atk", 0); s.set("lfod", 0); s.set("detune", 0)
     s.set("octave", 2); s.poke(GLIDE, 0); s.poke(0x0665, 0); s.poke(0x0668, 0)
     with s.held_key(0):
@@ -142,7 +145,7 @@ def porta_plus_arp(s, rep):
     targets, so intermediate notes fall below the 10%-of-frames threshold and the
     count of distinct heard pitches jittered between 1 and 4."""
     rep.section("stress: portamento + arpeggiator together")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 12); s.set("lfod", 0); s.set("detune", 0); s.set("octave", 1)
     s.set("atk", 0); s.set("rel", 1)
     s.poke(GLIDE, 6)
@@ -285,7 +288,7 @@ def rapid_retrigger(s, rep):
     then release — voices must cycle round-robin and all fall silent (none
     stuck on)."""
     rep.section("stress: rapid retriggering then clean release")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 10); s.set("atk", 0); s.set("rel", 1); s.set("arp", 0)
     s.poke(GLIDE, 0); s.set("detune", 0)     # DETUNE>0 = unison pairs (0/2 only)
     s.set("drum_dec", 0); s.set("hpf_cut", 0)  # both shrink the voice pool
@@ -312,7 +315,7 @@ def octave_shift_while_ringing(s, rep):
     note). Documented behaviour — guard it."""
     rep.section("stress: octave change leaves ringing voices' pitch alone")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
         s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.set("octave", 2)
         s.poke(0x0665, 0); s.poke(0x0668, 0)   # force LFO fully off (no residual offset)
         s.set("vnote", 24, 0); s.set("vlevel", 13, 0)
@@ -328,7 +331,7 @@ def porta_in_16bit(s, rep):
     """Portamento is an 8-bit-path effect; in 16-bit mode it must be ignored
     cleanly (note plays at the correct in-tune 16-bit pitch, no glide/corruption)."""
     rep.section("stress: portamento is a clean no-op in 16-bit mode")
-    s.set("clock15", 2); s.poke(0x0689, 2); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 2); s.poke(0x0689, 2); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.set("octave", 2)
     s.poke(GLIDE, 10)
     with s.held_key(0):                        # idx 24 in 16-bit
@@ -346,7 +349,7 @@ def drum_plus_hpfilter(s, rep):
     both reach into the channel allocation — they must coexist."""
     rep.section("stress: drum + HP filter share the channels cleanly")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
         s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0)
         s.set("vnote", 0, 0); s.set("vlevel", 13, 0)
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -363,7 +366,7 @@ def seq_plus_arp(s, rep):
     trigger_note. It should stay audible (chaotic but not broken), and shutting
     both off must return to silence."""
     rep.section("stress: sequencer + arpeggiator simultaneously")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
     s.set("sus", 10); s.set("atk", 0); s.set("rel", 1); s.set("octave", 2); s.poke(GLIDE, 0)
     for i in range(16):
         s.set("seq_notes", (0xFF if i % 2 else (i % 12)), i)

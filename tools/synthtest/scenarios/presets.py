@@ -18,8 +18,8 @@ DETUNE_BANK = 12
 # factory patches (only the non-default params per slot) — must match preset_factory
 FACTORY = {
     0: dict(wave=0, volume=10, octave=2, sus=8, arp=0, porta_rate=0, hpf_cut=0),
-    1: dict(wave=1, volume=12, octave=2, atk=6, sus=14, lfod=5, detune=6),
-    2: dict(wave=0, volume=13, octave=3, porta_rate=6, hpf_cut=4, lfod=8),
+    1: dict(wave=0, volume=12, octave=2, atk=6, sus=14, lfod=5, detune=6),
+    2: dict(wave=0, volume=13, octave=2, porta_rate=6, hpf_cut=4, lfod=8),
     3: dict(wave=0, volume=12, detune=8, arp=9, tempo=10),
 }
 
@@ -95,9 +95,9 @@ def preset_changes_sound(s, rep):
         with s.held_key(0):
             clip = s.capture(f"preset_{slot}", 28)
         return dsp.spectral_features(clip)["flatness"]
-    f_init = hear(0)    # PURE wave, no filter  -> very tonal (low flatness)
+    f_init = hear(0)    # SQUARE, no filter     -> very tonal (low flatness)
     f_lead = hear(2)    # SQUARE + HP filter    -> harmonically rich (higher flatness)
-    rep.check("INIT (pure) and LEAD (square+HP) sound clearly different",
+    rep.check("INIT (plain square) and LEAD (square+HP) sound clearly different",
               f_lead - f_init > 0.05 and f_lead > 0.1,
               f"INIT flatness={f_init:.3f} LEAD flatness={f_lead:.3f}")
     # leave a clean state for later scenarios: load INIT (glide/hpf/etc = 0) and

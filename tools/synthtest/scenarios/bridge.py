@@ -17,7 +17,7 @@ from ..scenario import assert_engine_faithful_via_state
 def _hold(s, idx, mode):
     """Hold voice 0 in SUSTAIN at chromatic index `idx` in clock `mode`."""
     s.set("clock15", mode); s.poke(0x0689, mode)
-    s.set("wave", 1); s.set("volume", 12); s.set("sus", 14)
+    s.set("wave", 0); s.set("volume", 12); s.set("sus", 14)
     s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)
     s.poke(0x0665, 0); s.poke(0x0668, 0)
     for i in range(4):

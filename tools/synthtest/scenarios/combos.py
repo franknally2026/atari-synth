@@ -24,7 +24,7 @@ def _apply(s, params):
     """Apply a combo dict of work-var -> value (unspecified effects -> sane
     defaults), including clock mode (keeps prev_clkm in sync so the engine
     doesn't reset voices mid-test)."""
-    d = {"wave": 1, "volume": 13, "sus": 12, "rel": 3, "atk": 0, "dec": 2,
+    d = {"wave": 0, "volume": 13, "sus": 12, "rel": 3, "atk": 0, "dec": 2,
          "lfod": 0, "lfor": 8, "detune": 0, "arp": 0, "octave": 2, "clock15": 0}
     d.update(params)
     for k in ("wave", "volume", "sus", "rel", "atk", "dec", "lfod", "lfor",
@@ -60,9 +60,9 @@ def pairwise_matrix(s, rep):
         _, f = dsp.pitch_track(clip)
         voiced = float((f > 0).mean()) if len(f) else 0.0
         label = " ".join(f"{k}={v}" for k, v in combo.items())
-        # BUZZ and NOISE are poly distortions -> legitimately weak/unstable
-        # pitch (especially in 16-bit); only the pure tones must stay voiced.
-        sustained = voiced >= 0.4 or combo.get("wave", 1) >= 2
+        # GRIT, BUZZ and NOISE are poly distortions -> legitimately weak/unstable
+        # pitch (especially in 16-bit); only SQUARE (pure tone) must stay voiced.
+        sustained = voiced >= 0.4 or combo.get("wave", 0) >= 1
         rep.check(f"combo {i:02d} audible & sustained", r >= 3e-3 and sustained,
                   f"rms={r:.4f} voiced={voiced:.0%}  [{label}]")
 
@@ -72,7 +72,7 @@ def arp_plus_effects(s, rep):
     (effects don't break the arp path)."""
     rep.section("combos: ARP + vibrato + detune together")
     s.set("clock15", 0); s.poke(0x0689, 0)
-    s.set("wave", 1); s.set("volume", 13); s.set("sus", 12)
+    s.set("wave", 0); s.set("volume", 13); s.set("sus", 12)
     s.set("atk", 0); s.set("dec", 0); s.set("rel", 1)
     s.set("lfod", 8); s.set("lfor", 8); s.set("detune", 10); s.set("octave", 1)
     with s.frozen("read_keyboard"):
@@ -110,7 +110,7 @@ def effects_on_chord(s, rep):
     triad = [(0, "C"), (4, "E"), (7, "G")]      # NORMAL idx 0/4/7 ~ 262/330/391 Hz
     with s.frozen("trigger_voices"):
         s.set("clock15", 0); s.poke(0x0689, 0)
-        s.set("wave", 1); s.set("volume", 12); s.set("sus", 14)
+        s.set("wave", 0); s.set("volume", 12); s.set("sus", 14)
         s.set("lfod", 5); s.set("lfor", 6); s.set("detune", 6)
         for i, (idx, _) in enumerate(triad):
             s.set("vnote", idx, i); s.set("vlevel", 12, i)

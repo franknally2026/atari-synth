@@ -111,6 +111,13 @@ def main():
         runtime.append(("linetab_lo (192)", lt_lo, lt_lo + 191))
     if lt_hi is not None:
         runtime.append(("linetab_hi (192)", lt_hi, lt_hi + 191))
+    pbank = equ.get("preset_bank")
+    nsave = equ.get("NSAVE")
+    if pbank is not None and nsave:
+        runtime.append((f"preset_bank (4x{nsave})", pbank, pbank + 4 * nsave - 1))
+    pmg = equ.get("PMG")
+    if pmg is not None:                 # single-line PM: missiles +$300, players +$400..$7FF
+        runtime.append(("PM graphics (hi_init clears)", pmg + 0x300, pmg + 0x7FF))
 
     errors = []
 

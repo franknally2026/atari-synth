@@ -40,6 +40,25 @@ ROMFONT = $E000         ; OS ROM character set (8 bytes/glyph, screen-code index
 WSYNC   = $D40A         ; wait for horizontal sync (write)
 COLPF2  = $D018         ; playfield-2 colour (hi-res: hue of fg + bg)
 NMIEN   = $D40E         ; NMI enable (bit7 = DLI, bit6 = VBI)
+VCOUNT  = $D40B         ; ANTIC vertical line counter (scanline / 2)
+; player/missile graphics (P6): focus bar + sequencer playhead
+HPOSP0  = $D000         ; player 0..3 horizontal positions (no OS shadow)
+SIZEP0  = $D008         ; player 0..3 widths (0 normal, 1 double, 3 quad)
+GRACTL  = $D01D         ; GTIA: bit1 = player DMA latch on
+PMBASE  = $D407         ; ANTIC: PM base page
+PCOLR0  = $02C0         ; player 0..3 colour shadows (OS VBI copies them)
+GPRIOR  = $026F         ; PRIOR shadow
+PMG     = $6800         ; 2KB-aligned PM area, single-line: players at +$400..
+PM_P0   = PMG+$400      ; player 0 graphics (256 bytes / player)
+; CIO (P5 disk presets): IOCB #1 = $0350 (indexed from the IOCB #0 fields, X=$10)
+CIOV    = $E456
+ICCOM   = $0342
+ICBAL   = $0344
+ICBAH   = $0345
+ICBLL   = $0348
+ICBLH   = $0349
+ICAX1   = $034A
+ICAX2   = $034B
 VDSLST  = $0200         ; DLI vector
 FB1     = $4000         ; framebuffer region 1 (scan lines 0..101)
 FB2     = $5000         ; framebuffer region 2 (scan lines 102..191)
@@ -64,7 +83,7 @@ adjptr  = $CF           ; word: blit dest line / apply_adjust target
 
 ; ----- work variables (free RAM, page 6) ------------------------------------
 cur_param   = $0600     ; selected panel parameter 0..NPARAM-1
-wave_idx    = $0601     ; 0..3  -> SQUARE/PURE/BUZZ/NOISE
+wave_idx    = $0601     ; 0..3  -> SQUARE/GRIT/BUZZ/NOISE
 volume      = $0602     ; 0..15 (envelope peak)
 octave      = $0603     ; 0..4  (centre 2 = +0)
 clock15     = $0604     ; clock/range mode: 0 NORMAL, 1 15KHZ, 2 16-BIT
@@ -205,7 +224,7 @@ dm_hi       = $06B2     ; meter draw scratch: higher envelope level
 seq_len     = $06B3     ; playback loop length = number of recorded steps (1..16)
 rec_latch   = $06B4     ; real-time record: note played since last step ($FF=none)
 hl_idx      = $06CC     ; DEMO: char index in current label to highlight
-dli_idx     = $06CD     ; DEMO: which colour band the next DLI sets (reset each frame)
+; $06CD free (was dli_idx: the DLI now picks its band from VCOUNT)
 kbd_dir     = $06CE     ; arrow-key direction bits (mirrors STICK0: U/D/L/R) for update_input
 nav_prev    = $06CF     ; last nav-key KBCODE ($FF=none); edge-detect Tab/Return
 dp_zoff     = $06D0     ; draw_param: 1 = this param renders value 0 as "OFF"
@@ -234,6 +253,11 @@ dv_audf     = $06E3     ; scale_off: note AUDF the offset is scaled to
 sc_mag      = $06E4     ; scale_off: |offset| (shifted out bit by bit)
 sc_bl       = $06E5     ; scale_off: multiplicand (lo/hi)
 sc_bh       = $06E6
+flash_msg   = $06E7     ; PRESET-cell flash text: 0 SAVED, 1 WROTE, 2 READ, 3 ERROR
+pm_prevp    = $06E8     ; param the PMG focus bar is drawn under ($FF = hidden)
+pm_len      = $06E9     ; pmg_tick: focused label length
+dk_y        = $06EA     ; disk_load: saved-param index within a slot
+dk_t        = $06EB     ; dodge16: 8 * (N_hi mod 31)
 
 NPARAM = 19             ; 0-11 VOICE screen, 12-15 FX/PATCH, 16-18 SEQUENCER
 NSAVE  = 18             ; saved params per preset = all 19 except PRESET (skipped by index)
@@ -255,12 +279,13 @@ REPDELAY = 15
 REPFAST  = 4
 DECAYRATE = 4
 NUMKEYS  = 17
+OCT8MAX  = 2            ; highest OCTAVE (centre +0) in the 8-bit clock modes
 NSHORT   = 19           ; 12 plain (page 0 + DETUNE) + 7 Shift (the rest) = all 19
 
 ; --- DEMO: shortcut-letter highlight style (0 = inverse video, 1 = underline)
 HL_STYLE = 1
 
-; --- DEMO: DLI colour palette (0 = cool blue/green, 1 = warm orange/gold)
+; --- DLI colour-band palette (0 = cool blue/green, 1 = warm orange/gold)
 ; EMU_KBD_IRQ: 0 = shipping/real-hardware build (no POKEY IRQs — fixes bugs #2/#3).
 ; 1 = test-only build that enables the keyboard IRQ so the headless AltirraSDL bridge
 ; can inject cooked keys (its CanPushKey gate needs IRQEN bit6). Build the test binary
@@ -327,6 +352,7 @@ clr_pokey
         sta IRQEN
 
         jsr gr8_init            ; set up GR.8 + clear
+        jsr hi_init             ; colour bands + PMG + flash text (high segment)
 
         ; parameter defaults
         lda #0
@@ -449,7 +475,7 @@ preset_copy
         bpl preset_copy
         jsr preset_load          ; boot sound == slot 0 (INIT), which the PRESET
                                  ; cell shows -- the defaults above used to differ
-                                 ; from INIT (SQUARE vs PURE), so re-selecting INIT
+                                 ; from INIT (boot used SQUARE, INIT then used PURE), so re-selecting INIT
                                  ; changed the sound
 
         jsr draw_static_gfx     ; panel labels + piano keyboard (once)
@@ -457,8 +483,8 @@ preset_copy
 loop
         jsr wait_vbl            ; sync, then draw starting at the frame top
         lda #0
-        sta dli_idx             ; DEMO: restart colour-band sequence for this frame
         sta ATRACT
+        jsr pmg_tick            ; PMG focus bar + playhead (cheap unless they move)
         jsr mode_sync           ; voice limits + clock-change reset
 lp_same
         ; Keep the keyboard scan healthy on real hardware. In 16-BIT mode AUDCTL=$78
@@ -499,6 +525,19 @@ lp_same
 ; a CLOCK change, silence every voice. Called at the top of the frame and again
 ; after the input handlers, so the engine never runs with stale limits.
 mode_sync
+        ; 8-bit modes (NORMAL / 15 KHZ): cap OCTAVE at +0. Above that the 8-bit
+        ; AUDF dividers drop to 2..14 and neighbouring keys share one divider (up
+        ; to a semitone+ out of tune). One clamp here covers the knob, presets and
+        ; a CLOCK change away from 16-BIT. The high octaves stay in 16-BIT.
+        lda clock15
+        cmp #2
+        beq ms_octok
+        lda octave
+        cmp #OCT8MAX+1
+        bcc ms_octok
+        lda #OCT8MAX
+        sta octave
+ms_octok
         ; voice count: 16-bit mode (clock 2) uses 2 voices, else 4
         ldx #4
         lda clock15
@@ -717,10 +756,14 @@ rn_n6
         jmp rn_seen
 rn_n7
         cmp #$34                ; Backspace -> step entry: delete the last step
-        bne rn_short
+        bne rn_n8
         jsr seq_is_stepentry
         bne rn_short
         jsr seq_step_back
+        jmp rn_seen
+rn_n8
+        jsr hi_navkeys          ; Shift+< CLEAR, Shift+S/G disk (high segment)
+        bcc rn_short            ; C clear -> not one of them
         jmp rn_seen
 rn_short
         ; letter shortcut: a free letter underlined in a param's label jumps the
@@ -816,29 +859,33 @@ stp_start
         sta dbeat_cnt           ; RHYTHM restarts with the pattern (hit on step 0)
         rts
 
-; SELECT = real-time record: arming clears the pattern and STARTS the clock so
-; you just play in time (the live note is captured on the step under the head).
-; Disarming punches out but keeps the loop playing. To step-enter instead, stop
-; the clock (START) while still armed -> rec + stopped writes one step per key.
+; SELECT = real-time record. Arming is NON-destructive: the pattern is kept and
+; new notes are layered on top (overdub across takes). Shift+< (CLEAR) wipes it.
+; Arming while the loop plays punches in seamlessly (no restart); arming while
+; stopped starts the clock from step 0 with a one-step lead-in. Disarming punches
+; out but keeps the loop playing. To step-enter instead, stop the clock (START)
+; while still armed -> rec + stopped writes one step per key, appending after
+; the existing steps.
 seq_toggle_rec
         lda seq_rec
         eor #1
         sta seq_rec
         beq str_done            ; just disarmed -> punch out, keep playing
-        ldx #15                 ; arm: clear the pattern
-        lda #$FF
-str_clr
-        sta seq_notes,x
-        dex
-        bpl str_clr
+        lda seq_len             ; step entry appends after the recorded steps
+        cmp #16                 ; (a full 16-step loop -> start over at step 0)
+        bcc str_wp
         lda #0
+str_wp
         sta seq_wpos
-        sta seq_len             ; (step entry grows this; real-time loops 16)
-        sta seq_pos             ; record from step 0
         lda #$FF
         sta rec_latch
         lda #1
         sta seq_dirty
+        lda seq_play
+        bne str_done            ; already playing -> punch in on the running loop
+        lda #0
+        sta seq_pos             ; stopped -> record from step 0
+        lda #1
         sta seq_play            ; run the clock -> real-time record
         lda #16                 ; one full step of lead-in so step 0 is playable
         sec
@@ -1434,6 +1481,8 @@ preset_offset
         sta tmp2
         rts
 preset_save
+        lda #0                  ; flash text = "SAVED"
+        sta flash_msg
         lda #40                 ; trigger the "SAVED" flash (~0.8s) on the PRESET cell
         sta saved_flash
         lda #$FF
@@ -1482,8 +1531,8 @@ pl_skip
 ;   wave vol oct clk lfor lfod atk dec sus rel arp arpm det hpf glide tempo drum rhythm
 preset_factory
         .byte 0,10,2,0,8,0, 0,2,8,3,0,0, 0,0,0,8,0,0        ; 0 INIT (== boot defaults)
-        .byte 1,12,2,0,4,5, 6,4,14,8,0,0, 6,0,0,8,0,0       ; 1 PAD
-        .byte 0,13,3,0,9,8, 0,2,10,3,0,0, 0,4,6,8,0,0       ; 2 LEAD (glide+HP)
+        .byte 0,12,2,0,4,5, 6,4,14,8,0,0, 6,0,0,8,0,0       ; 1 PAD
+        .byte 0,13,2,0,9,8, 0,2,10,3,0,0, 0,4,6,8,0,0       ; 2 LEAD (glide+HP)
         .byte 0,12,2,0,8,0, 0,0,8,2,9,0, 8,0,0,10,0,0       ; 3 ARP
 
 update_sound
@@ -1695,9 +1744,12 @@ us_pt_use
 us_det_on
         jsr add_clamp
 us_nodet
-        lda wave_idx            ; BUZZ: dodge the silent dividers (table below)
-        cmp #2
-        bne us_buzz_ok
+        ldy wave_idx            ; GRIT/BUZZ: dodge the silent dividers (tables below)
+        dey
+        beq us_dd               ; 1 GRIT
+        dey
+        bne us_buzz_ok          ; 0 SQUARE / 3 NOISE: no dead dividers
+us_dd
         lda vfreq
         lsr
         lsr
@@ -1706,9 +1758,15 @@ us_nodet
         lda vfreq
         and #7
         sta tmp2
+        lda wave_idx
+        cmp #1
+        beq us_ddgrit
         lda clock15
         bne us_bz15
         lda buzz_dead_n,y
+        jmp us_bzchk
+us_ddgrit
+        lda grit_dead,y         ; GRIT: same set in NORMAL and 15 KHZ
         jmp us_bzchk
 us_bz15
         lda buzz_dead_15,y
@@ -1806,6 +1864,7 @@ us16_det_on
         pla
         sta base8
 us16_nodet
+        jsr dodge16             ; GRIT/BUZZ: step off a silent 16-bit divider
         ldy wave_idx            ; AUDC for the audible (high) channel
         lda wave_base,y
         ora voice_level,x
@@ -2070,29 +2129,8 @@ gr8_init
         sta SDLSTL+1
         lda #$22                ; normal width + screen DMA (OS VBI -> DMACTL)
         sta SDMCTL
-        ; DEMO (DEACTIVATED): DLI colour-band handler. To re-enable, install
-        ; VDSLST/NMIEN here, set COLOR2 above to TITLE_COL, and restore the $80
-        ; DLI bits in dlist (scanlines 7 and 123). Handler kept below for reuse.
+        ; colour bands (DLI) + PMG are installed by hi_init right after this
         rts
-
-; DEMO: DLI colour bands. Fires at the end of the title row (-> panel colour)
-; and just above the keyboard (-> neutral colour). dli_idx walks the table and
-; is reset to 0 each frame by the main loop.
-dli_handler
-        pha                     ; save A and X (X indexes the band table; the
-        txa                     ; main loop uses X mid-draw, so we must not
-        pha                     ; clobber it or fillrect/blit corrupts the FB)
-        ldx dli_idx
-        lda dli_band,x
-        sta WSYNC
-        sta COLPF2
-        inc dli_idx
-        pla
-        tax
-        pla
-        rti
-dli_band
-        .byte PANEL_COL, KBD_COL
 
 ; build the 192-entry scan-line address table (hides the FB1/FB2 split)
 build_linetab
@@ -3306,9 +3344,10 @@ draw_preset_widget
         sta bc_scan
         lda saved_flash
         beq dpw_name
-        lda #<txt_saved
+        ldy flash_msg           ; SAVED / WROTE / READ / ERROR
+        lda flash_lo,y
         sta srcptr
-        lda #>txt_saved
+        lda flash_hi,y
         sta srcptr+1
         jmp dpw_print
 dpw_name
@@ -3682,8 +3721,8 @@ mul6
 ; ============================================================================
 octave_base
         .byte 0,12,24,36,48
-wave_base
-        .byte $A0,$E0,$C0,$80
+wave_base                       ; SQUARE pure tone, GRIT 5-bit poly, BUZZ 4-bit poly, NOISE 17-bit
+        .byte $A0,$20,$C0,$80
 clock_names
         .byte "NORMAL","15 KHZ","16-BIT"
 note_names
@@ -3841,8 +3880,8 @@ key_xind_hi
 ; waveform icons (16x8, 2 bytes/row) for the WAVEFORM selector
 icon_sq                         ; square / pulse
         .byte $F8,$3F,$08,$20,$08,$20,$08,$20,$08,$20,$08,$20,$08,$20,$0F,$E0
-icon_tri                        ; triangle (PURE)
-        .byte $01,$80,$02,$40,$04,$20,$08,$10,$10,$08,$20,$04,$40,$02,$80,$01
+icon_grit                       ; irregular pulse train (GRIT, 5-bit poly)
+        .byte $F7,$CE,$14,$4A,$14,$4A,$14,$4A,$14,$4A,$14,$4A,$14,$4A,$1C,$7B
 icon_saw                        ; sawtooth (BUZZ)
         .byte $01,$01,$03,$03,$05,$05,$09,$09,$11,$11,$21,$21,$41,$41,$81,$81
 icon_noise                      ; scattered dots (NOISE)
@@ -3850,9 +3889,9 @@ icon_noise                      ; scattered dots (NOISE)
 icon_col
         .byte 10,12,14,16       ; dest byte column of each icon
 icon_ptr_lo
-        .byte <icon_sq,<icon_tri,<icon_saw,<icon_noise
+        .byte <icon_sq,<icon_grit,<icon_saw,<icon_noise
 icon_ptr_hi
-        .byte >icon_sq,>icon_tri,>icon_saw,>icon_noise
+        .byte >icon_sq,>icon_grit,>icon_saw,>icon_noise
 
 ; ----- display list: GR.8 (ANTIC mode $0F), 192 lines, two LMS regions ------
 ; Fixed 1KB-aligned home, clear of linetab ($3000) and the framebuffer ($4000+),
@@ -3862,10 +3901,14 @@ dlist
         .byte $70,$70,$70       ; 24 blank lines
         .byte $4F               ; LMS + mode F  (scanline 0 = title row)
         .word FB1
-        :101 .byte $0F          ; 101 more lines (102 total from FB1)
+        :6 .byte $0F            ; scanlines 1-6
+        .byte $8F               ; scanline 7 + DLI -> panel colour from scanline 8
+        :94 .byte $0F           ; scanlines 8-101 (102 total from FB1)
         .byte $4F               ; scanline 102: LMS FB2
         .word FB2
-        :89 .byte $0F           ; 89 more lines (90 total from FB2)
+        :20 .byte $0F           ; scanlines 103-122
+        .byte $8F               ; scanline 123 + DLI -> keyboard colour from HINTSCAN
+        :68 .byte $0F           ; scanlines 124-191 (90 total from FB2)
         .byte $41               ; JVB
         .word dlist
 
@@ -3909,12 +3952,12 @@ txt_blk3   .byte "      ",$FF      ; 6 spaces -> clears the "RECORD" badge
 
 ; context hint strings (drawn on the HINTSCAN row); hint_col centres each
 hint_d0    .byte "TAB=NEXT PAGE   OPTION=HOLD",$FF   ; default (27 chars)
-hint_d1    .byte "START=PLAY   SELECT=RECORD",$FF    ; sequencer page (26 chars)
-hint_d2    .byte "RETURN=SAVE PRESET",$FF            ; PRESET selected (18 chars)
+hint_d1    .byte "START=PLAY  SELECT=REC  SHIFT+<=CLEAR",$FF ; sequencer page (37)
+hint_d2    .byte "RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD",$FF ; PRESET selected (37)
 hint_d3    .byte "SPACE=REST   BACKSPACE=UNDO",$FF   ; step entry (27 chars)
 hint_lo    .byte <hint_d0,<hint_d1,<hint_d2,<hint_d3
 hint_hi    .byte >hint_d0,>hint_d1,>hint_d2,>hint_d3
-hint_col   .byte 6,7,11,6                      ; centre col per hint = (40-len)/2
+hint_col   .byte 6,1,1,6                       ; centre col per hint = (40-len)/2
 
 ; PRESET slot names (5 cells, space-padded so they overwrite cleanly) + SAVED flash
 txt_saved  .byte "SAVED",$FF
@@ -3964,5 +4007,489 @@ buzz_dead_n
 buzz_dead_15
         .byte $08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08
         .byte $42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42
+; GRIT (5-bit poly, period 31 clocks) gates the tone with the poly bit sampled
+; at each underflow; a period that is a multiple of 31 clocks samples the SAME
+; bit every time -> a plain square or silence, never the gritty tone. NORMAL (28)
+; and 15 KHZ (114) are both coprime with 31 -> dead iff (AUDF+1)%31==0.
+grit_dead
+        .byte $00,$00,$00,$02,$00,$00,$00,$04,$00,$00,$00,$08,$00,$00,$00,$10
+        .byte $00,$00,$00,$20,$00,$00,$00,$40,$00,$00,$00,$80,$00,$00,$01,$00
+
+; ============================================================================
+;  HIGH SEGMENT ($6200-$67FF): sequencer CLEAR, disk presets, colour (DLI+PMG)
+;  The block below $3C00 is full. $6180-$61C7 is the preset bank, $6800-$6FFF
+;  the PM graphics area (both runtime-only, not loaded).
+; ============================================================================
+        org $6200
+
+FOCUS_COL = $36         ; focus bar: orange; the inverse label reads dark-on-light
+HEAD_COL  = $86         ; playhead: blue
+DISK_LEN  = 4+4*NSAVE   ; file = 4-byte magic + the 4-slot bank
+
+; one-time setup, after gr8_init: flash text, colour bands, players
+hi_init
+        lda #0
+        sta flash_msg
+        ; --- DLI colour bands: title / panel / keyboard (+hint line) ---
+        lda #<dli_band_h
+        sta VDSLST
+        lda #>dli_band_h
+        sta VDSLST+1
+        lda #TITLE_COL          ; top band comes from the shadow each frame
+        sta COLOR2
+        lda #$C0                ; DLI + VBI
+        sta NMIEN
+        ; --- players: P0+P1 quad width = focus bar, P2 normal = playhead ---
+        lda #0
+        tax
+hi_clr
+        sta PMG+$300,x          ; missiles + players 0-3
+        sta PMG+$400,x
+        sta PMG+$500,x
+        sta PMG+$600,x
+        sta PMG+$700,x
+        inx
+        bne hi_clr
+        stx HPOSP0              ; X = 0 -> all off screen
+        stx HPOSP0+1
+        stx HPOSP0+2
+        stx HPOSP0+3
+        stx SIZEP0+2
+        lda #3
+        sta SIZEP0
+        sta SIZEP0+1
+        lda #>PMG
+        sta PMBASE
+        lda #FOCUS_COL
+        sta PCOLR0
+        sta PCOLR0+1
+        lda #HEAD_COL
+        sta PCOLR0+2
+        lda #1                  ; players over the playfield. In hi-res a lit
+        sta GPRIOR              ; pixel keeps COLPF1's luminance but takes the
+                                ; player's hue -> the label stays readable, tinted
+        ldx #15                 ; playhead shape: one 8px step cell + the head
+        lda #$F0                ; arrow row above it (scanlines 48-63)
+hi_ph
+        sta PM_P0+$200+32+48,x
+        dex
+        bpl hi_ph
+        lda #2
+        sta GRACTL              ; player DMA on (no missiles)
+        lda #$3A                ; normal width + screen + player DMA, single-line PM
+        sta SDMCTL
+        lda #$FF
+        sta pm_prevp
+        rts
+
+; DLI on scanlines 7 and 123. The band is chosen from VCOUNT, not a counter, so
+; a frame that overruns (or a late install) can never shift the colours.
+dli_band_h
+        pha
+        lda VCOUNT
+        cmp #48                 ; line 7 -> VCOUNT ~19, line 123 -> ~77
+        lda #PANEL_COL
+        bcc db_set
+        lda #KBD_COL
+db_set
+        sta WSYNC
+        sta COLPF2
+        pla
+        rti
+
+; ---- per-frame PMG update (top of the main loop) ----------------------------
+pmg_tick
+        ldx cur_param           ; focus bar only once the param's page is shown
+        txa
+        ldy #0
+        cmp #PER_PAGE
+        bcc pt_pg
+        iny
+        cmp #PG2BASE
+        bcc pt_pg
+        iny
+pt_pg
+        cpy page
+        beq pt_vis
+        ldx #$FF
+pt_vis
+        cpx pm_prevp
+        bne pt_chg
+        jmp pt_head             ; unchanged -> nothing to redraw
+pt_chg
+        ldy pm_prevp            ; erase the old bar (8 rows of P0 and P1)
+        cpy #$FF
+        beq pt_new
+        lda p_scan,y
+        clc
+        adc #32                 ; PM row = scanline + 32 (24 blank + 8 top lines)
+        tay
+        lda #8
+        sta pm_len
+        lda #0
+pt_er
+        sta PM_P0,y
+        sta PM_P0+$100,y
+        iny
+        dec pm_len
+        bne pt_er
+pt_new
+        stx pm_prevp
+        cpx #$FF
+        bne pt_draw
+        lda #0
+        sta HPOSP0
+        sta HPOSP0+1
+        jmp pt_head
+pt_draw
+        lda p_lblptr_lo,x       ; label length -> bar width in character cells:
+        sta srcptr              ; a quad-width player bit is exactly one 8px cell
+        lda p_lblptr_hi,x
+        sta srcptr+1
+        ldy #0
+pt_len
+        lda (srcptr),y
+        cmp #$FF
+        beq pt_lend
+        iny
+        bne pt_len
+pt_lend
+        sty pm_len
+        lda p_lblcol,x          ; x position: 48 + col*4 colour clocks
+        asl
+        asl
+        adc #48
+        sta HPOSP0
+        adc #32                 ; P1 continues 8 cells to the right
+        sta HPOSP0+1
+        lda p_scan,x
+        clc
+        adc #32
+        tax                     ; X = first PM row
+        ldy #8
+pt_row
+        lda pm_len              ; P0 mask = first min(8,len) cells
+        cmp #8
+        bcc pt_m0
+        lda #8
+pt_m0
+        stx tmpA
+        tax
+        lda cell_mask,x
+        ldx tmpA
+        sta PM_P0,x
+        lda pm_len              ; P1 mask = the cells past 8
+        sec
+        sbc #8
+        bcs pt_m1
+        lda #0
+pt_m1
+        stx tmpA
+        tax
+        lda cell_mask,x
+        ldx tmpA
+        sta PM_P0+$100,x
+        inx
+        dey
+        bne pt_row
+pt_head
+        lda page                ; playhead: sequencer page, clock running or
+        cmp #2                  ; step entry; same step as the down-arrow head
+        bne pt_hoff
+        lda seq_play
+        bne pt_hplay
+        lda seq_rec
+        beq pt_hoff
+        lda seq_wpos            ; step entry -> write head
+        jmp pt_hpos
+pt_hplay
+        lda seq_pos
+pt_hpos
+        asl                     ; byte col = 4 + step*2 -> 48 + col*4
+        asl
+        asl
+        adc #64
+        sta HPOSP0+2
+        rts
+pt_hoff
+        lda #0
+        sta HPOSP0+2
+        rts
+cell_mask
+        .byte $00,$80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
+
+; ---- 16-bit dead dividers ----------------------------------------------------
+; A joined pair's high channel underflows every N+7 CPU clocks; the poly
+; distortions sample their counter at each underflow, so a period that is a
+; multiple of the poly length always reads the SAME bit -> silence (or a plain
+; square). BUZZ (4-bit poly, 15): dead iff (N+7)%15==0, e.g. notes 3/15/27.
+; GRIT (5-bit poly, 31): dead iff (N+7)%31==0. Checked on the FINAL divider
+; (after vibrato/detune) each frame; a dead one moves to N+1 (inaudibly flat).
+; In: nlo/nhi. Preserves X.
+dodge16
+        ldy wave_idx
+        cpy #1
+        beq d16_grit
+        cpy #2
+        bne d16_ok
+        lda nlo                 ; BUZZ: 256 == 1 (mod 15) -> fold hi into lo
+        clc
+        adc nhi
+        adc #0                  ; carry = +256 == +1
+        clc
+        adc #7
+        adc #0
+        sec
+d16_m15
+        sbc #15
+        bcs d16_m15
+        cmp #$F1                ; remainder 0 <=> ended on -15
+        beq d16_bump
+d16_ok
+        rts
+d16_grit
+        lda nhi                 ; GRIT: 256 == 8 (mod 31)
+        sec
+d16_h
+        sbc #31
+        bcs d16_h
+        adc #31                 ; C=0 -> nhi mod 31
+        asl
+        asl
+        asl
+        sta dk_t                ; 8 * (nhi mod 31) <= 240
+        lda nlo
+        clc
+        adc #7
+        bcc d16_g1
+        adc #7                  ; carry: +256 == +8 (7 + C)
+d16_g1
+        clc
+        adc dk_t
+        bcc d16_g2
+        adc #7
+d16_g2
+        sec
+d16_m31
+        sbc #31
+        bcs d16_m31
+        cmp #$E1                ; remainder 0 <=> ended on -31
+        bne d16_ok
+d16_bump
+        inc nlo
+        bne d16_ok
+        inc nhi
+        rts
+
+; ---- extra nav keys (from read_navkeys, fresh press only) -------------------
+; C set = handled. Shift+< = CLEAR pattern; Shift+S / Shift+G (PRESET selected)
+; = save / load the preset bank to / from disk.
+hi_navkeys
+        lda nav_shift
+        beq hn_no
+        lda nav_base
+        cmp #$36                ; '<' (Shift+< is the Atari CLEAR key)
+        bne hn_n1
+        jsr seq_clear
+        sec
+        rts
+hn_n1
+        ldx cur_param
+        cpx #PRESET_IDX         ; disk keys only while PRESET is selected
+        bne hn_no
+        cmp #$3E                ; S
+        bne hn_n2
+        jsr disk_save
+        sec
+        rts
+hn_n2
+        cmp #$3D                ; G
+        bne hn_no
+        jsr disk_load
+        sec
+        rts
+hn_no
+        clc
+        rts
+
+; CLEAR: wipe the pattern and the loop length; the transport keeps its state.
+seq_clear
+        ldx #15
+        lda #$FF
+scl_l
+        sta seq_notes,x
+        dex
+        bpl scl_l
+        sta seq_voice           ; release the sequencer's note
+        sta rec_latch
+        sta prev_spos           ; redraw the head marker
+        lda #0
+        sta seq_wpos
+        sta seq_len
+        lda #1
+        sta seq_dirty
+        rts
+
+; ---- disk presets: D:SYNTH.PRE = "SYN1" + 4 slots x NSAVE bytes ------------
+; Blocking (~1-3 s): sound is silenced first and the main loop resumes after.
+disk_save
+        jsr disk_pre
+        ldx #3                  ; buffer = magic + bank
+dsv_m
+        lda disk_magic,x
+        sta disk_buf,x
+        dex
+        bpl dsv_m
+        ldx #4*NSAVE-1
+dsv_b
+        lda preset_bank,x
+        sta disk_buf+4,x
+        dex
+        bpl dsv_b
+        lda #8                  ; open for write
+        jsr disk_open
+        bmi dsk_err
+        lda #$0B                ; PUT BYTES
+        jsr disk_xfer
+        bmi dsk_err
+        jsr disk_close          ; close writes the last sector -> check it too
+        bmi dsk_err
+        lda #1                  ; "WROTE"
+        jmp dsk_done
+
+disk_load
+        jsr disk_pre
+        lda #4                  ; open for read
+        jsr disk_open
+        bmi dsk_err
+        lda #$07                ; GET BYTES (a short file -> EOF error)
+        jsr disk_xfer
+        bpl dld_rok
+        cpy #136                ; some DOSes flag EOF on a read that ends exactly
+        bne dsk_err             ; at the end of the file: fine if every byte came
+        lda ICBLL,x             ; (X = $10 still: CIO preserves it)
+        cmp #<DISK_LEN
+        bne dsk_err
+dld_rok
+        jsr disk_close
+        ldx #3
+dld_m
+        lda disk_buf,x          ; not our file -> error, bank untouched
+        cmp disk_magic,x
+        bne dsk_err
+        dex
+        bpl dld_m
+        ldx #0                  ; copy into the bank, clamping every value to
+        ldy #0                  ; its param's range (a corrupt file can't index
+dld_c                           ; past a table)
+        sty dk_y
+        tya                     ; saved index -> param index (PRESET is skipped)
+        cmp #PRESET_IDX
+        bcc dld_pi
+        adc #0                  ; C=1 -> +1
+dld_pi
+        tay
+        lda disk_buf+4,x
+        cmp param_maxp1,y
+        bcc dld_ok
+        lda param_max,y
+dld_ok
+        sta preset_bank,x
+        ldy dk_y
+        iny
+        cpy #NSAVE
+        bne dld_nx
+        ldy #0
+dld_nx
+        inx
+        cpx #4*NSAVE
+        bne dld_c
+        jsr preset_load         ; apply the selected slot from the new bank
+        lda preset_slot
+        sta prev_preset
+        lda #2                  ; "READ"
+        jmp dsk_done
+dsk_err
+        jsr disk_close          ; always leave IOCB #1 closed
+        lda #3                  ; "ERROR"
+dsk_done
+        sta flash_msg
+        lda #100                ; flash the result on the PRESET cell (~2 s)
+        sta saved_flash
+        lda #$FF
+        sta prev_disp+PRESET_IDX
+        ; SIO borrowed POKEY (AUDCTL, channels 3/4, SKCTL) and the IRQ enables;
+        ; put back what the synth expects. update_sound rewrites AUDCTL/AUDCx and
+        ; the main loop re-asserts SKRES/SKCTL every frame.
+    .if EMU_KBD_IRQ
+        lda #$40
+    .else
+        lda #$00                ; real hw: no POKEY IRQs (see init)
+    .endif
+        sta POKMSK
+        sta IRQEN
+        rts
+
+disk_pre                        ; silence every voice before the blocking I/O
+        lda #0
+        sta AUDCTL
+        ldx #3
+dpr_l
+        sta voice_level,x
+        dex
+        bpl dpr_l
+        ldx #7
+dpr_c
+        sta AUDF1,x
+        dex
+        bpl dpr_c
+        rts
+
+disk_open                       ; A = ICAX1 (4 read / 8 write); N set on error
+        pha
+        jsr disk_close          ; IOCB #1 may have been left open
+        pla
+        ldx #$10
+        sta ICAX1,x
+        lda #0
+        sta ICAX2,x
+        lda #<disk_name
+        sta ICBAL,x
+        lda #>disk_name
+        sta ICBAH,x
+        lda #3                  ; OPEN
+        sta ICCOM,x
+        jmp CIOV
+
+disk_xfer                       ; A = command; moves DISK_LEN bytes via disk_buf
+        ldx #$10
+        sta ICCOM,x
+        lda #<disk_buf
+        sta ICBAL,x
+        lda #>disk_buf
+        sta ICBAH,x
+        lda #<DISK_LEN
+        sta ICBLL,x
+        lda #>DISK_LEN
+        sta ICBLH,x
+        jmp CIOV
+
+disk_close
+        ldx #$10
+        lda #$0C                ; CLOSE
+        sta ICCOM,x
+        jmp CIOV
+
+disk_name  .byte 'D:SYNTH.PRE',$9B      ; ATASCII (single quotes), EOL-terminated
+disk_magic .byte 'SYN1'
+
+; PRESET-cell flash texts (5 cells, like the slot names)
+txt_wrote  .byte "WROTE",$FF
+txt_read   .byte "READ ",$FF
+txt_error  .byte "ERROR",$FF
+flash_lo   .byte <txt_saved,<txt_wrote,<txt_read,<txt_error
+flash_hi   .byte >txt_saved,>txt_wrote,>txt_read,>txt_error
+
+disk_buf   .ds DISK_LEN
 
         run main

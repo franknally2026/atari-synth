@@ -48,7 +48,7 @@ piano keyboard drawn along the bottom. That's it — you're ready to play.
 
 - **The panel (top):** rows of **knobs** and switches — these are your sound
   controls. One control at a time is **highlighted** (its label drawn in inverse
-  video); that's the one the joystick (or arrow keys) will change.
+  video on an orange bar); that's the one the joystick (or arrow keys) will change.
 - **The note name (top-right):** shows the note you're currently playing, e.g.
   `C 4` (or `DRM` when you hit the drum key).
 - **VU meters:** little bars that light up to show each of the four voices
@@ -266,7 +266,8 @@ to see the step grid. Each step shows a glyph: **♪** note, **`X`** drum, **`-`
 tie, **`·`** rest, with a **↓** marking the step that's playing.
 
 **Easiest way — play it in (real-time record):**
-1. Press **SELECT** once. This clears the pattern and starts recording in time.
+1. Press **SELECT** once. This starts recording in time (anything already in
+   the pattern stays — press **Shift+`<`** first if you want to start empty).
 2. **Play notes** on the keyboard — they're captured onto the beat as you play.
 3. Press **SELECT** again to stop recording. The loop keeps playing.
 4. Press **START** to stop playback (and again to start it). Adjust **TEMPO** to
@@ -275,9 +276,9 @@ tie, **`·`** rest, with a **↓** marking the step that's playing.
 While you stay armed the loop keeps going round, and playing on later passes
 **overdubs** the pattern, so you can build it up in layers: a newly struck note
 replaces whatever was on that step, while holding a note only fills empty steps.
-Once you press SELECT to stop, the take is finished — **pressing SELECT again
-starts a brand-new recording and clears the pattern**, so do all your layering
-in one go.
+Pressing SELECT again later **punches in on top of what you already have** — if
+the loop is playing it carries on without restarting. To wipe the pattern and
+start over, press **Shift+`<`** (the Atari CLEAR key).
 
 You can hold a live note over the playing loop, too — the pattern doesn't cut it
 off, and your playing doesn't silence the pattern.
@@ -287,13 +288,14 @@ off, and your playing doesn't silence the pattern.
 2. Now each key you press fills **one step** and moves to the next. Build the
    melody note by note. Press **Space** for a rest (an empty step) and
    **Backspace** to delete the last step (the hint line shows
-   `SPACE=REST   BACKSPACE=UNDO`).
+   `SPACE=REST   BACKSPACE=UNDO`). If the pattern already has steps, entry
+   continues after the last one.
 3. Press **START** to play your pattern back.
 
 ### 5.10 Add a drum lane to your pattern
 
-Lay drums into the same pattern as your melody — in the **same recording
-session** (pressing SELECT again would clear the pattern):
+Lay drums into the same pattern as your melody — in the same take, or in a new
+take later (re-arming keeps what you recorded):
 
 1. Turn **DRUM** up first (it's right there on the Sequencer page).
 2. Press **SELECT** and play your melody on the first pass.
@@ -322,6 +324,16 @@ ARP). The sound you hear at power-on is slot 0, INIT.
 
 Now you can switch away and come back to it any time by selecting that slot.
 
+**Keep your presets on disk.** The slots live in memory, so they're gone when
+you switch the Atari off. With **PRESET** selected:
+- **Shift+S** saves all four slots to the file `D:SYNTH.PRE`;
+- **Shift+G** loads them back (the selected slot plays at once).
+
+The PRESET box flashes `WROTE`, `READ` or `ERROR`. This needs a disk drive and a
+DOS (e.g. boot DOS 2.5, then load the synth from it). The sound pauses for a
+moment while the drive works. Without a disk you'll just see `ERROR` — your
+slots are left as they were.
+
 ---
 
 ## 6. Controls cheat sheet
@@ -335,6 +347,9 @@ Now you can switch away and come back to it any time by selecting that slot.
 - Arrow keys — Up/Down select a control, Left/Right adjust it (mirror the joystick)
 - **Tab** / **Shift+Tab** — jump to the next / previous page
 - **Return** — save to the selected preset slot (when PRESET is selected)
+- **Shift+S** / **Shift+G** — save / load all preset slots to / from disk (when
+  PRESET is selected)
+- **Shift+`<`** (CLEAR) — wipe the sequencer pattern
 - **Space** / **Backspace** — in step entry: enter a rest / delete the last step
 - A control's **underlined letter** jumps straight to it (Shift+letter for the
   ones whose letter is also drawn inverse), e.g. `V`→VOLUME, `C`→CLOCK,
@@ -347,7 +362,8 @@ Now you can switch away and come back to it any time by selecting that slot.
 
 **Console keys**
 - START — sequencer play / stop
-- SELECT — sequencer record (real-time; press START while armed for step entry)
+- SELECT — sequencer record (real-time, keeps the pattern; press START while
+  armed for step entry)
 - OPTION — sustain pedal (hold to keep notes ringing)
 
 **The three panel pages** (Tab to flip, or scroll Up/Down)
@@ -370,8 +386,8 @@ The Atari keyboard only senses one key at a time. Tap notes in quick succession,
 or hold **OPTION** (sustain pedal) and tap them — they'll ring together.
 
 **The notes sound too high / a bit out of tune.**
-That's the default NORMAL clock (it plays in a high register and high notes are
-coarsely tuned). Set **CLOCK** to **16-BIT** for accurate, in-tune pitch.
+That's the default NORMAL clock (it plays in a high register and its tuning is
+a little rough). Set **CLOCK** to **16-BIT** for accurate, in-tune pitch.
 
 **Some controls are crossed out.**
 You're in 16-BIT mode: HP FILTER, GLIDE, DRUM and RHYTHM don't work there. Set
@@ -382,9 +398,9 @@ DETUNE (unison) uses two voices per note, DRUM keeps one channel for itself, HP
 FILTER uses two channels as its clock, and 16-BIT pairs up channels. Each of
 these lowers how many notes can sound together.
 
-**I pressed SELECT again and my pattern was gone.**
-Arming SELECT always clears the pattern and starts a new take. To layer more
-notes or drums, keep playing while you're still armed (see 5.9 / 5.10).
+**How do I start a pattern over?**
+Press **Shift+`<`** (CLEAR). SELECT never erases anything — it just punches in
+on top of what's there (see 5.9 / 5.10).
 
 **My melody plays but a held note keeps re-triggering / clicking in the loop.**
 Hold the note longer while recording — held notes are stored as one strike plus
@@ -399,6 +415,10 @@ press the control's letter shortcut to jump straight to it.
 **Changing the OCTAVE didn't change a note that's already playing.**
 Octave only affects the *next* note you play; notes already ringing keep their
 pitch.
+
+**OCTAVE won't go above +0.**
+In NORMAL and 15 KHZ the 8-bit tuning can't play higher notes in tune, so OCTAVE
+stops at +0 there. Set **CLOCK** to **16-BIT** to reach +1 and +2.
 
 **The sequencer won't record drums.**
 Make sure **DRUM > 0** first, then tap `1` while recording. (Not in 16-BIT mode.)

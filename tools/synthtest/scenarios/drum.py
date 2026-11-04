@@ -157,7 +157,7 @@ def drum_reserves_voice3(s, rep):
     rep.section("drum: voice 3 (channel 4) reserved for the drum when enabled")
     def voices(drum_on):
         with s.frozen("read_keyboard"):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 12)
+            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
             s.set("atk", 0); s.set("sus", 14); s.set("rel", 8)
             s.poke(DRUM, 10 if drum_on else 0); s.set("lastv", 3)
             for i in range(4):
@@ -181,7 +181,7 @@ def drum_coexists_with_melody(s, rep):
     rep.section("drum: coexists with melodic voices")
     with s.frozen("trigger_voices"):
         s.set("clock15", 0); s.poke(0x0689, 0)
-        s.set("wave", 1); s.set("volume", 12); s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0)
+        s.set("wave", 0); s.set("volume", 12); s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0)
         s.set("vnote", 0, 0); s.set("vlevel", 12, 0)       # idx 0 -> ~262 Hz on ch1
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
         for i in (1, 2, 3):
