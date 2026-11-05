@@ -299,8 +299,9 @@ Three oscillator modes, each with its own tuning and channel layout:
   every note actually sounds **two octaves above** its displayed name (the note
   readout compensates and shows the real octave). OCTAVE is capped at +0 here
   (the 8-bit dividers can't tune higher).
-- **15 KHZ** — 15 kHz clock, 8-bit, 4 voices. Two octaves lower than NORMAL;
-  roughly in tune (a touch flat at the top).
+- **15 KHZ** — 15 kHz clock, 8-bit, 4 voices. Two octaves lower than NORMAL,
+  with its own pitch table (in tune to a few cents in the low/mid range; the
+  8-bit divider still gets coarse at the top).
 - **16-BIT** — joins channel pairs (CH1+CH2, CH3+CH4) into 16-bit dividers
   clocked at 1.79 MHz. **Accurately tuned across the whole range** (within a
   couple of cents), but **2 voices** (each voice uses a channel pair). Use this
@@ -391,7 +392,10 @@ rest, a tie, or a drum. Each step is drawn with its own glyph: **♪** note,
 
 The sequencer and the live keyboard have **separate voice gates**: you can hold
 a live note over a playing pattern (rest steps don't cut it off), and playing
-along doesn't silence the pattern.
+along doesn't silence the pattern. New notes are allocated *around* the other
+owner's voice, so a pattern step never takes over (re-pitches) the note you are
+holding, and vice versa — unless there is only one voice/pair to go round
+(HP FILTER + DRUM, or 16-BIT + DETUNE), where the newest note wins.
 
 **Step types** (what a stored step does on playback):
 
@@ -548,17 +552,18 @@ OPTION).
 
 ### Memory map (high level)
 
-- Code + tables: `$2000`–`$3BB6` (full — new code goes in the high segment)
-- Display list + step glyphs + text + pitch tables (`chromatic`,
-  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3F8D`
+- Code + tables: `$2000`–`$3B84` (nearly full — new code goes in the high segment)
+- Display list + step glyphs + text + pitch tables (`chromatic`, `chrom15`,
+  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FCE`
 - Framebuffer: `$4000`–`$5FFF` (two LMS regions, FB1 `$4000` / FB2 `$5000`)
 - Line-address table: `$6000`–`$617F`
 - Preset bank: `$6180`–`$61C7` (4 × 18 bytes; it used to sit at `$0700`, inside
   DOS 2.x's FMS area)
-- High segment: `$6200`–`$654A` — CLEAR key, disk presets (CIO, IOCB #1), 16-bit
-  dead-divider dodge, DLI + PMG colour
+- High segment: `$6200`–`$667E` — voice allocator, progressive page redraw +
+  hint line, CLEAR key, disk presets (CIO, IOCB #1), 16-bit dead-divider dodge,
+  15 KHZ table lookup, DLI + PMG colour
 - PM graphics: `$6800` (PMBASE, single-line; players 0–2 at `$6C00`–`$6EFF`)
-- Work variables: page 6 (`$0600`–`$06EB`; the LFO phase lives at `$0665`)
+- Work variables: page 6 (`$0600`–`$06F1`, zeroed at start-up; the LFO phase lives at `$0665`)
 
 `build.sh` runs a build-time memory check (`tools/memcheck.py`) that fails the
 build on segment overlaps, code/data loaded into a runtime-only region
@@ -579,6 +584,11 @@ a 1 KB boundary.
 - **16-bit mode is 2-voice** (channel pairs); NORMAL/15 kHz are 4-voice, minus
   the channels DRUM (3 voices) and HP FILTER (2 voices; 1 with DRUM) borrow.
 - **DETUNE halves the polyphony** — each note is a unison pair of voices.
+- **DETUNE in the 8-bit modes is coarse.** The partner is offset by whole AUDF
+  steps, and at the default octave one step is already 57–89 cents, so DETUNE
+  1–8 rounds to *no* offset on most keys there (the partner is then muted to avoid
+  phase cancellation — the note still uses two voices). Low octaves detune more
+  finely; for a real chorus use **16-BIT**, where the offset scales with the pitch.
 - **HP filter turns channels 3/4 into filter clocks** — notes use voices 0 and 1
   only (both filtered); with DRUM on it's mono; disabled in 16-bit.
 - **BUZZ / GRIT dead dividers.** A poly distortion goes silent (or turns into a
@@ -586,8 +596,17 @@ a 1 KB boundary.
   15 clocks for BUZZ, 31 for GRIT. In NORMAL mode that includes the Q-key C at
   the default octave (AUDF 29) for BUZZ; in 16-BIT it hit BUZZ notes 3/15/27 and
   GRIT note 33. In every clock mode the synth moves such a note one divider step
-  (8-bit: one AUDF step; 16-bit: N+1, inaudible), so a few BUZZ/GRIT notes sit
-  very slightly flat.
+  — a base voice sharper, a unison partner flatter, so the two never collide. In
+  16-BIT that step is inaudible; in the 8-bit modes the dividers are small, so on
+  a few BUZZ notes it is up to about a semitone (an 8-bit resolution limit).
+- **Page changes draw progressively** (panel cleared in chunks, then one label
+  and one widget per frame — about half a second for the 12-control page) so the
+  frame never overruns and the sequencer / arpeggiator / envelopes keep exact
+  time while you flip pages, scroll or load presets.
+- **LFO vibrato is quantised in 8-bit** (whole AUDF steps): at the default octave
+  small DEPTH values are inaudible and the first audible ones swing to one side.
+- **During disk I/O** the title band may briefly turn black (the OS skips the
+  colour-shadow copy while the drive works) — it comes back by itself.
 - **VU meters move one level per frame** (ballistics), so they trail an instant
   attack by a few frames — this keeps the per-pixel meter drawing inside the
   frame budget.

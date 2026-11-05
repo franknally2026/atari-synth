@@ -217,6 +217,7 @@ def full_user_session(s, rep):
     s.set("curparam", 15); s.frame(8)
     s.joy(0, "centre", fire=True); s.frame(8); s.joy(0, "centre"); s.frame(3)   # save slot 0
     s.set("curparam", 0); s.frame(4)
+    s.drain()                                    # no queued key may leak into B
     with s.frozen("read_keyboard"):
         for i in range(16):
             s.set("seq_notes", 0xFF, i)
@@ -227,10 +228,12 @@ def full_user_session(s, rep):
         s.set("seq_rec", 0)
     s.set("octave", 2); s.set("lastv", 3); s.set("tempo", 10)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
+    stepsB = [s.get("seq_notes", i) for i in range(4)] + [s.get("seq_len")]
     clipB = s.capture("sess_B", 80)
     s.set("seq_play", 0)
     rep.check("B: recorded pattern plays several pitches", len(dsp.distinct_pitches(clipB)) >= 2,
-              f"heard={sorted(dsp.distinct_pitches(clipB))}")
+              f"heard={sorted(dsp.distinct_pitches(clipB))} steps+len={stepsB} "
+              f"held={s.get('held')} note={s.get('note_idx')}")
     # C: load a clearly different factory patch (slot 2 LEAD: bright, high octave)
     _load_slot(s, 2)
     _freeze_modulation(s)

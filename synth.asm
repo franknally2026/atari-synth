@@ -258,6 +258,12 @@ pm_prevp    = $06E8     ; param the PMG focus bar is drawn under ($FF = hidden)
 pm_len      = $06E9     ; pmg_tick: focused label length
 dk_y        = $06EA     ; disk_load: saved-param index within a slot
 dk_t        = $06EB     ; dodge16: 8 * (N_hi mod 31)
+alloc_skip  = $06EC     ; trigger_note: voice the allocator should avoid ($FF none)
+nav_kc      = $06ED     ; read_navkeys: this frame's KBCODE (read once)
+rd_clr      = $06EE     ; progressive redraw: next panel line to clear (124 = done)
+rd_lbl      = $06EF     ; progressive redraw: next label to draw (pg_end = done)
+hint_pos    = $06F0     ; next hint character to draw ($FF = hint complete)
+ht_n        = $06F1     ; hint_tick: characters left this frame
 
 NPARAM = 19             ; 0-11 VOICE screen, 12-15 FX/PATCH, 16-18 SEQUENCER
 NSAVE  = 18             ; saved params per preset = all 19 except PRESET (skipped by index)
@@ -309,6 +315,12 @@ KBD_COL   = $00         ; band C: neutral white
         org $2000
 
 main
+        lda #0                  ; page 6 = all work variables: start from zero like a
+        tax                     ; cold boot (a DOS menu / warm start can leave junk,
+zp6_clr                         ; e.g. a stale saved_flash or nav_prev)
+        sta $0600,x
+        inx
+        bne zp6_clr
         lda #1
         sta CRSINH
         lda #$FF
@@ -689,10 +701,11 @@ read_navkeys
         beq rn_haskey           ; (rn_none is out of beq range from here)
         jmp rn_none
 rn_haskey
-        lda KBCODE
+        lda KBCODE              ; ONE read per frame: base, Shift flag and edge
+        sta nav_kc              ; detection must all see the same key
         and #$3F                ; base code (drop Shift/Ctrl modifier bits)
         sta nav_base
-        lda KBCODE
+        lda nav_kc
         and #$C0                ; any modifier bit set -> treat as Shift
         beq rn_sh0
         lda #1
@@ -727,7 +740,7 @@ rn_n4
         ; compares the RAW KBCODE with last frame's (as the shortcuts do): the
         ; old test compared nav_prev with the bare base code, which never matches
         ; while Shift/Ctrl is held -> Shift+Tab flipped pages 50x a second.
-        ldx KBCODE
+        ldx nav_kc
         cpx nav_prev
         bne rn_fresh
         jmp rn_seen             ; still held -> nothing new
@@ -782,13 +795,13 @@ rn_short_nx
         bpl rn_short_l
         jmp rn_seen             ; not a shortcut key
 rn_short_hit
-        lda KBCODE              ; held across frames -> no re-jump (edge detect)
+        lda nav_kc              ; held across frames -> no re-jump (edge detect)
         cmp nav_prev
         beq rn_seen
         lda shortcut_param,x    ; jump (cur_param drives the page too)
         sta cur_param
 rn_seen
-        lda KBCODE              ; remember this frame's key for next-frame edge detect
+        lda nav_kc              ; remember this frame's key for next-frame edge detect
         sta nav_prev
         rts
 rn_none
@@ -887,6 +900,7 @@ str_wp
         sta seq_pos             ; stopped -> record from step 0
         lda #1
         sta seq_play            ; run the clock -> real-time record
+        sta dbeat_cnt           ; RHYTHM restarts with the pattern (as START does)
         lda #16                 ; one full step of lead-in so step 0 is playable
         sec
         sbc tempo
@@ -924,7 +938,11 @@ sq_wok
 ; it was the last step of the loop, shorten the loop. No-op at step 0.
 seq_step_back
         ldx seq_wpos
-        beq ssb_done
+        bne ssb_go
+        ldx seq_len             ; head wrapped to 0 after a full 16-step entry:
+        cpx #16                 ; the last step written is step 15
+        bne ssb_done
+ssb_go
         dex
         stx seq_wpos
         lda #$FF
@@ -976,7 +994,9 @@ sq_norec
 sq_play
         lda seq_play            ; --- play / real-time clock ---
         bne sq_playing
-        rts
+        lda #$FF                ; clock stopped -> the sequencer owns no voice
+        sta seq_voice           ; (self-healing: whatever stopped the clock, an
+        rts                     ; orphaned gate can't keep a note ringing)
 sq_playing
         dec seq_timer
         beq sq_step
@@ -1018,7 +1038,7 @@ sq_pn_go                        ; of the previous step's voice); keep monitoring
         lda octave_base,y
         clc
         adc tmpA
-        jsr trigger_note
+        jsr trig_seq            ; (avoids the live key's voice)
         stx seq_voice           ; the sequencer gates its own note
 sq_nostep
         lda seq_rec             ; real-time: capture the live note into this step
@@ -1111,6 +1131,9 @@ ui_a_nodn
         lda #0
         sta cur_param
 ui_a_nolr
+        lda pressed             ; a diagonal moved the selection: don't also
+        and #$03                ; adjust the param we just landed on
+        bne ui_done
         lda pressed             ; LEFT -> value -1
         and #$04
         beq ui_a_tryr
@@ -1178,7 +1201,7 @@ tv_keydown
         lda octave_base,y
         clc
         adc note_idx
-        jsr trigger_note
+        jsr trig_live           ; (avoids the sequencer's voice)
         stx held_voice          ; live gate -> the new note's (base) voice
         rts
 
@@ -1207,30 +1230,7 @@ tn_ok
 tn_g1
         rts
 tn_alloc
-        lda unison
-        bne tn_pair
-        ldx last_voice          ; round-robin over the voices this frame allows
-        inx                     ; (alim: HPF/DRUM reserve ch3/ch4; a stale
-        cpx alim                ; last_voice >= alim must still wrap)
-        bcc tn_nowrap
-        ldx #0
-tn_nowrap
-        stx last_voice
-        jmp tn_start            ; (returns X = voice)
-tn_pair
-        lda last_voice          ; next pair: base = (last|1)+1, partner = base+1
-        ora #1
-        tax
-        inx
-        inx                     ; X = partner of the next pair
-        cpx alim
-        bcc tn_pok
-        ldx #1                  ; doesn't fit -> wrap to pair (0,1)
-tn_pok
-        stx last_voice
-        jsr tn_start            ; partner (gets the detune offset)
-        dex
-        jmp tn_start            ; base voice; returns X = base = the gate owner
+        jmp alloc_hi            ; round-robin that skips the OTHER owner's voice
 
 ; start voice X on note tmpA from silence (preserves X)
 tn_start
@@ -1253,7 +1253,7 @@ tn_glide_v
         lda voice_phase,x
         bne tn_legato
         ldy tmpA
-        lda chromatic,y
+        jsr note_audf8
         sta porta_cur,x
         jmp tn_start
 tn_legato
@@ -1314,7 +1314,7 @@ at_rok
         lda arp_modes,y
         clc
         adc tmp2                ; note = base + interval
-        jsr trigger_note
+        jsr trig_live
         stx held_voice
         lda arp_step            ; advance pattern position 0..3
         clc
@@ -1346,6 +1346,8 @@ drum_hit
         lda #15
         sta drum_level
         lda drum_dec            ; full level held for one decay interval first
+        clc                     ; (+1: drum_tick runs later in this same frame
+        adc #1                  ; and decrements it once before emitting)
         sta drum_timer
 dh_off
         rts
@@ -1582,7 +1584,9 @@ us_nogate
         beq us_tick
         lda #PH_RELEASE
         sta voice_phase,x
-us_tick
+        lda #1                  ; first release step THIS frame: the leftover
+        sta voice_count,x       ; attack/decay count used to hold the level for
+us_tick                         ; up to 16 more frames
         dec voice_count,x
         beq us_step
         jmp us_output
@@ -1669,7 +1673,7 @@ us_out8
         jmp us_next
 us_emit8
         ldy voice_note,x
-        lda chromatic,y         ; target AUDF for this note
+        jsr note_audf8          ; target AUDF for this note (per clock)
         sta tmpA
         lda porta_rate          ; --- portamento glide ---
         beq us_pt_snap          ; off -> snap to target
@@ -1774,9 +1778,12 @@ us_bzchk
         ldy tmp2
         and bitmask_tab,y
         beq us_buzz_ok
-        lda vfreq               ; dead divider -> one step lower in pitch
-        cmp #$FF                ; (never wraps; $FF itself is never dead)
-        beq us_buzz_ok
+        txa                     ; dead divider -> move ONE step: a base (even)
+        lsr                     ; voice goes sharper, an odd one (the unison
+        bcs us_dd_up            ; partner, which sits flatter) goes flatter, so
+        dec vfreq               ; a dodged base can't land on its partner's AUDF
+        jmp us_buzz_ok          ; (dead values are >= 4 and >= 5 apart: no wrap,
+us_dd_up                        ; and the neighbour is never dead)
         inc vfreq
 us_buzz_ok
         ldy wave_idx
@@ -2720,9 +2727,11 @@ ud_pgset
         cmp prev_page
         beq ud_pgsame
         sta prev_page
-        jsr clear_panel
-        jsr draw_page_labels
-        ldx pg_base
+        lda #8                  ; PROGRESSIVE redraw (ud_progress): the panel
+        sta rd_clr              ; is cleared in chunks, then the labels, then
+        lda pg_base             ; the values one per frame -- a full page used to
+        sta rd_lbl              ; take ~260k cycles in ONE pass (10 frames with
+        ldx pg_base             ; the sequencer/arp/envelopes frozen)
         lda #$FF
 ud_rst
         sta prev_disp,x
@@ -2744,14 +2753,19 @@ ud_pgvm
         dex
         bpl ud_pgvm
 ud_pgsame
-        ; focus highlight: when the selection moves, redraw the page's labels so the
-        ; newly-selected one is inverse and the old one reverts to normal (replaces
-        ; the old '>' marker). draw_page_labels applies pl_inv per param.
+        jsr ud_progress         ; C=1: page still being cleared / labelled
+        bcc ud_ready
+ud_busy
+        jsr hint_update
+        jmp ud_donote0          ; (meters/grid wait: the clear would wipe them)
+ud_ready
+        ; focus highlight: when the selection moves, redraw just the old and the
+        ; new label (it used to redraw the whole page's labels: ~90k cycles)
         lda cur_param
         cmp prev_param
         beq ud_nomk
-        sta prev_param
-        jsr draw_page_labels
+        jsr focus_labels        ; (two labels: the rest of the panel waits a frame)
+        rts
 ud_nomk
         ; per-parameter value redraw on change (current page only)
         ldx pg_base
@@ -2766,7 +2780,9 @@ ud_pl
         cmp prev_disp,x
         beq ud_pn
         sta prev_disp,x
-        jsr draw_param
+        jsr draw_param          ; ONE widget per frame (a preset load or a page
+        rts                     ; change redraws 4-12 of them, ~10k cycles each;
+                                ; grid, hint, meters and note name wait a frame)
 ud_pn
         ldx s_kc
         inx
@@ -2776,10 +2792,19 @@ ud_pn
         lda page
         cmp #2
         bne ud_noseq
+        lda seq_dirty           ; a full grid redraw (16 cells) is heavy: skip
+        pha                     ; the meters in that frame
         jsr seq_draw
+        pla
+        beq ud_noseq
+        rts                     ; (full grid: the rest waits a frame)
 ud_noseq
         jsr hint_update         ; context-sensitive hint line above the keyboard
-        jsr draw_meters         ; per-voice VU bars (both pages)
+        lda note_idx            ; a note change (name + key indicator) takes this
+        cmp prev_note           ; frame's slot; the meters catch up next frame
+        bne ud_donote0
+        jmp draw_meters         ; per-voice VU bars (both pages)
+ud_donote0
         ; NOTE name + active-key indicator (on note change)
         lda note_idx
         cmp prev_note
@@ -3025,34 +3050,11 @@ dm_end
 met_x   .byte 4,72,140,208
 
 ; clear the panel area (scan 8..123); leaves title row and keyboard intact
-clear_panel
-        lda #8
-        sta s1
-cpan
-        ldy s1
-        lda linetab_lo,y
-        sta scrptr
-        lda linetab_hi,y
-        sta scrptr+1
-        ldy #39
-        lda #0
-cpan2
-        sta (scrptr),y
-        dey
-        bpl cpan2
-        inc s1
-        lda s1
-        cmp #124
-        bne cpan
-        rts
-
-; draw the current page's parameter labels
-draw_page_labels
+; draw one parameter label
+draw_label1                     ; X = param: its label (focus = inverse) + strike
         lda #0
         sta bc_inv
         sta bc_mode
-        ldx pg_base
-dpgl
         stx s_kc
         lda p_lblptr_lo,x
         sta srcptr
@@ -3081,10 +3083,6 @@ dpgl_inv
         beq dpgl_next
         jsr draw_strike
 dpgl_next
-        ldx s_kc
-        inx
-        cpx pg_end
-        bne dpgl
         rts
 
 ; strike a horizontal line through the label just drawn (cols p_lblcol..bc_col at
@@ -3103,7 +3101,8 @@ draw_strike
 ds_l
         cpy bc_col
         bcs ds_done
-        lda #$FF
+        lda pl_inv              ; normal label: a lit line; focused (inverse)
+        eor #$FF                ; label: a dark line (a lit one was invisible)
         sta (adjptr),y
         iny
         jmp ds_l
@@ -3276,24 +3275,13 @@ hu_have
         sta prev_hint
         jsr draw_hint
 hu_done
-        rts
+        jmp hint_tick           ; draw the hint a few characters per frame
 
 ; draw the hint string for id in prev_hint, centred on the HINTSCAN row
-draw_hint
-        jsr clear_hint
-        ldx prev_hint
-        lda hint_lo,x
-        sta srcptr
-        lda hint_hi,x
-        sta srcptr+1
-        lda hint_col,x
-        sta bc_col
-        lda #HINTSCAN
-        sta bc_scan
-        lda #0
-        sta bc_inv
-        sta bc_mode
-        jsr print_strz
+draw_hint                       ; clear the row; hint_tick then draws the text
+        jsr clear_hint          ; progressively (a 37-char hint is ~35k cycles:
+        lda #0                  ; more than a frame in one go)
+        sta hint_pos
         rts
 
 ; blank the 8-scanline hint row (full 40-byte width) before redrawing
@@ -3319,7 +3307,7 @@ ch_col
         rts
 
 ; PRESET widget: knob (slot 0..3) + the slot NAME (INIT/PAD/LEAD/ARP), or a brief
-; "SAVED" flash right after a save. X = 17 on entry. Names are 5 cells wide (padded)
+; "SAVED" flash right after a save. X = PRESET_IDX (15) on entry. Names are 5 cells wide (padded)
 ; so they overwrite each other and "SAVED" cleanly.
 draw_preset_widget
         lda p_knobcx,x
@@ -3386,7 +3374,7 @@ draw_off
         jsr blit_char
         rts
 
-; NOTE name (3 chars) at col 7, scan 112 -- blank when silent
+; NOTE name (3 chars) at col 35, scan 0 -- blank when silent
 draw_note
         lda #35
         sta bc_col
@@ -3432,10 +3420,10 @@ dn_div_done
         txa
         clc
         adc #2                  ; chromatic table is labelled from octave 2 (C2..)
-        ; The chromatic dividers are tuned for the 15 kHz / 16-bit clocks. In
-        ; NORMAL mode the 64 kHz clock makes every note sound TWO octaves higher
-        ; (8-bit AUDF can't reach the low octaves), so the displayed octave must
-        ; match what's actually heard: add 2 in NORMAL mode only.
+        ; Note indices are labelled from C2, the pitch the 15 KHZ (chrom15) and
+        ; 16-BIT tables play. NORMAL's table sounds TWO octaves higher (8-bit
+        ; AUDF can't reach the low octaves at 64 kHz), so the displayed octave
+        ; must match what's actually heard: add 2 in NORMAL mode only.
         ldy clock15
         bne dn_oct_done         ; 15KHZ(1) / 16-BIT(2): label already correct
         clc
@@ -3504,10 +3492,11 @@ don_emit
 
 ; active-key indicator: clear a strip below the keys, draw a bar at the key
 key_indicator
-        ; clear strip y=186..190 (5 rows, full 40 bytes)
-        lda #186
+        ; clear strip y=188..191 (4 rows, full 40 bytes) -- the keys end at
+        ; KBTOP+55 = 187 (the strip used to start at 186 and cut them short)
+        lda #188
         sta s1
-        ldx #5
+        ldx #4
 ki_clr
         ldy s1
         lda linetab_lo,y
@@ -3535,11 +3524,11 @@ ki_clr2
         lda key_xind_hi,x
         sbc #0
         sta xhi
-        lda #186
+        lda #189
         sta py
         lda #8
         sta rw
-        lda #4
+        lda #3
         sta rh
         lda #0
         sta pmode
@@ -3970,13 +3959,25 @@ preset_name_hi .byte >pn_init,>pn_pad,>pn_lead,>pn_arp
 
 ; ----- pitch tables (placed after the display list: the code/data block
 ;       below $3C00 is nearly full; $3E4D-$3FFF is free) -----------------
-; chromatic AUDF divisors, PAL 8-bit, C2..E7 (index 0 = C2)
+; chromatic AUDF divisors for NORMAL (64 kHz, 1773447/28 Hz): index 0 sounds C4
+; (two octaves above the C2 label); 15 KHZ uses chrom15 below
 chromatic
         .byte $78,$71,$6B,$65,$5F,$5A,$55,$50,$4B,$47,$43,$3F
         .byte $3C,$38,$35,$32,$2F,$2C,$2A,$27,$25,$23,$21,$1F
         .byte $1D,$1C,$1A,$18,$17,$16,$14,$13,$12,$11,$10,$0F
         .byte $0E,$0D,$0C,$0C,$0B,$0A,$0A,$09,$09,$08,$07,$07
         .byte $07,$06,$06,$05,$05,$05,$04,$04,$04,$03,$03,$03
+        .byte $03,$03,$02,$02,$02
+
+; 15 KHZ chromatic AUDF divisors (1773447/114 Hz base), C2..E7. The NORMAL
+; table above used to serve 15 KHZ too, but 114/28 = 4.07 (not 4) left every
+; 15 KHZ note ~30 cents flat.
+chrom15
+        .byte $76,$6F,$69,$63,$5D,$58,$53,$4E,$4A,$46,$42,$3E
+        .byte $3A,$37,$34,$31,$2E,$2C,$29,$27,$24,$22,$20,$1E
+        .byte $1D,$1B,$19,$18,$17,$15,$14,$13,$12,$11,$10,$0F
+        .byte $0E,$0D,$0C,$0C,$0B,$0A,$0A,$09,$08,$08,$07,$07
+        .byte $06,$06,$06,$05,$05,$05,$04,$04,$04,$03,$03,$03
         .byte $03,$03,$02,$02,$02
 
 ; 16-bit chromatic dividers, PAL 1.79 MHz clock, C2..E7 (index 0 = C2)
@@ -4030,6 +4031,9 @@ DISK_LEN  = 4+4*NSAVE   ; file = 4-byte magic + the 4-slot bank
 hi_init
         lda #0
         sta flash_msg
+        lda #$FF
+        sta nav_prev            ; no key seen yet
+        sta hint_pos            ; no hint pending (prev_hint=$FF until the first)
         ; --- DLI colour bands: title / panel / keyboard (+hint line) ---
         lda #<dli_band_h
         sta VDSLST
@@ -4218,6 +4222,182 @@ pt_hoff
 cell_mask
         .byte $00,$80,$C0,$E0,$F0,$F8,$FC,$FE,$FF
 
+; 8-bit target AUDF for note Y in the current clock (preserves X/Y)
+note_audf8
+        lda clock15
+        cmp #1
+        beq na_15
+        lda chromatic,y
+        rts
+na_15
+        lda chrom15,y
+        rts
+
+; ---- progressive page redraw (called by update_display every frame) ---------
+; C=1 while the panel is still being cleared (RD_CHUNK lines a frame) or
+; labelled (one label a frame); C=0 once done. Keeps a page change inside the
+; frame budget so the sequencer / arp / envelopes never stall.
+RD_CHUNK = 20
+ud_progress
+        lda rd_clr
+        cmp #124
+        bcs up_lbl
+        ldx #RD_CHUNK
+up_cl
+        ldy rd_clr
+        lda linetab_lo,y
+        sta scrptr
+        lda linetab_hi,y
+        sta scrptr+1
+        ldy #39
+        lda #0
+up_c2
+        sta (scrptr),y
+        dey
+        bpl up_c2
+        inc rd_clr
+        lda rd_clr
+        cmp #124
+        beq up_busy
+        dex
+        bne up_cl
+up_busy
+        sec
+        rts
+up_lbl
+        lda rd_lbl
+        cmp pg_end
+        bcs up_done
+        tax
+        jsr draw_label1
+        inc rd_lbl
+        sec
+        rts
+up_done
+        clc
+        rts
+
+; hint line: HINT_CHUNK characters a frame from hint_pos
+HINT_CHUNK = 6
+hint_tick
+        lda hint_pos
+        cmp #$FF
+        beq ht_done
+        ldx prev_hint
+        lda hint_lo,x
+        sta srcptr
+        lda hint_hi,x
+        sta srcptr+1
+        lda hint_col,x
+        clc
+        adc hint_pos
+        sta bc_col
+        lda #HINTSCAN
+        sta bc_scan
+        lda #0
+        sta bc_inv
+        sta bc_mode
+        lda #HINT_CHUNK
+        sta ht_n
+ht_l
+        ldy hint_pos
+        lda (srcptr),y
+        cmp #$FF
+        beq ht_end
+        sta bc_code
+        jsr blit_char           ; (keeps srcptr, like print_strz relies on)
+        inc bc_col
+        inc hint_pos
+        dec ht_n
+        bne ht_l
+ht_done
+        rts
+ht_end
+        lda #$FF
+        sta hint_pos
+        rts
+
+; focus moved: redraw the old label (normal) and the new one (inverse), each
+; only if it is on the shown page
+focus_labels
+        ldx prev_param
+        lda cur_param
+        sta prev_param
+        jsr fl_one
+        ldx cur_param
+fl_one
+        cpx pg_base
+        bcc fl_off
+        cpx pg_end
+        bcs fl_off
+        jmp draw_label1
+fl_off
+        rts
+
+; ---- voice allocation --------------------------------------------------------
+; The live key / arpeggiator gate held_voice, the sequencer gates seq_voice.
+; Plain round-robin used to hand out whichever voice came next -- including
+; the one the OTHER owner was still sounding, so a sequencer step re-pitched a
+; held live note (and a live note re-pitched a ringing sequencer tie). Each
+; caller now names the gate to avoid; the allocator skips that voice (pair in
+; unison) when another one is available. Only when there is no other voice
+; (HPF+DRUM = 1 voice, 16-BIT unison = 1 pair) does the newest note steal it.
+trig_live                       ; live key / arp: keep off the sequencer's voice
+        pha
+        lda seq_voice
+        sta alloc_skip
+        pla
+        jmp trigger_note
+trig_seq                        ; sequencer: keep off the live key's voice
+        pha
+        lda held_voice
+        sta alloc_skip
+        pla
+        jmp trigger_note
+
+alloc_hi
+        lda unison
+        bne ah_pair
+        ldx last_voice
+        jsr ah_next             ; X = next voice in the round-robin
+        cpx alloc_skip
+        bne ah_take
+        jsr ah_next             ; owned by the other gate -> the one after
+ah_take                         ; (alim 1: wraps back to the same voice)
+        stx last_voice
+        jmp tn_start            ; returns X = voice
+ah_next
+        inx
+        cpx alim                ; alim: HPF/DRUM reserve ch3/ch4; a stale
+        bcc ah_nr               ; last_voice >= alim must still wrap
+        ldx #0
+ah_nr
+        rts
+ah_pair
+        lda last_voice
+        jsr ah_pnext            ; X = partner (odd) of the next pair
+        txa
+        eor alloc_skip          ; same pair as the avoided gate <=> the two
+        cmp #2                  ; indices differ only in bit 0 ($FF never does)
+        bcs ah_ptake
+        txa
+        jsr ah_pnext            ; -> the pair after (or the same if only one fits)
+ah_ptake
+        stx last_voice
+        jsr tn_start            ; partner (gets the detune offset)
+        dex
+        jmp tn_start            ; base voice; returns X = base = the gate owner
+ah_pnext                        ; A = a voice -> X = partner of the following pair
+        ora #1
+        tax
+        inx
+        inx
+        cpx alim
+        bcc ah_pn
+        ldx #1                  ; doesn't fit -> wrap to pair (0,1)
+ah_pn
+        rts
+
 ; ---- 16-bit dead dividers ----------------------------------------------------
 ; A joined pair's high channel underflows every N+7 CPU clocks; the poly
 ; distortions sample their counter at each underflow, so a period that is a
@@ -4276,6 +4456,16 @@ d16_m31
         cmp #$E1                ; remainder 0 <=> ended on -31
         bne d16_ok
 d16_bump
+        txa                     ; even (base) voice -> N-1, odd (unison partner,
+        lsr                     ; the flatter one) -> N+1: never onto the partner
+        bcs d16_up
+        lda nlo
+        bne d16_dn
+        dec nhi
+d16_dn
+        dec nlo
+        rts
+d16_up
         inc nlo
         bne d16_ok
         inc nhi
@@ -4321,8 +4511,7 @@ scl_l
         dex
         bpl scl_l
         sta seq_voice           ; release the sequencer's note
-        sta rec_latch
-        sta prev_spos           ; redraw the head marker
+        sta rec_latch           ; (prev_spos is kept: seq_draw erases the old head)
         lda #0
         sta seq_wpos
         sta seq_len

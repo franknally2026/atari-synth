@@ -200,8 +200,9 @@ def switch_glyphs(s, rep):
     s.set("wave", 0); s.frame(2); w0 = row(72, 16, 12)
     s.set("wave", 3); s.frame(2); w3 = row(72, 16, 12)
     rep.check("WAVEFORM selection box moves with wave", w0 != w3, "box static")
-    s.set("clock15", 0); s.frame(2); c0 = row(30 * 8, 58, 8)
-    s.set("clock15", 2); s.frame(2); c1 = row(30 * 8, 58, 8)
+    # CLOCK widget: param 3, scan 76, name cells in cols 9-18
+    s.set("clock15", 0); s.settle_display(); c0 = row(9 * 8, 78, 10)
+    s.set("clock15", 2); s.settle_display(); c1 = row(9 * 8, 78, 10)
     rep.check("CLOCK name changes with mode", c0 != c1, "name static")
     s.set("wave", 0); s.set("clock15", 0); s.frame(2)
     s.screenshot("16_switches.png")
@@ -218,11 +219,11 @@ def vu_meters(s, rep):
         w = lvl * 3
         return s.px(MET_X[v] + w // 2, 11) == 1 and s.px(MET_X[v] + w + 3, 11) == 0
 
-    s.reset_voices(); s.set("curparam", 0); s.frame(2)
+    s.reset_voices(); s.set("curparam", 0); s.settle_display()
     with s.frozen("trigger_voices"):
         s.set("volume", 15); s.set("sus", 12); s.set("dec", 0); s.set("rel", 0)
         s.set("vnote", 24, 0); s.set("vphase", PH_SUSTAIN, 0); s.set("vlevel", 12, 0)
-        s.set("vcount", 1, 0); s.set("held", 0); s.frame(6)
+        s.set("vcount", 1, 0); s.set("held", 0); s.frame(20)   # 1 level/frame ballistics
         l0 = s.get("vlevel", 0)
         rep.check("voice0 meter matches its level", bar_ok(0, l0), f"lvl={l0}")
         s.set("held", 0xFF); s.frame(40)
@@ -230,7 +231,7 @@ def vu_meters(s, rep):
                   s.get("vlevel", 0) == 0 and bar_ok(0, 0), f"lvl={s.get('vlevel', 0)}")
         # a different voice uses its own bar
         s.set("sus", 10); s.set("vnote", 24, 2); s.set("vphase", PH_SUSTAIN, 2)
-        s.set("vlevel", 10, 2); s.set("vcount", 1, 2); s.set("held", 2); s.frame(6)
+        s.set("vlevel", 10, 2); s.set("vcount", 1, 2); s.set("held", 2); s.frame(20)
         rep.check("voice2 uses its own bar, voice0 clear",
                   bar_ok(2, s.get("vlevel", 2)) and s.px(MET_X[0] + 2, 11) == 0,
                   f"lvl2={s.get('vlevel', 2)}")
@@ -292,7 +293,7 @@ def panel_value_cells_isolated(s, rep):
             s.frame(1)
             if s.get("page") == page:
                 break
-        s.poke(0x06AA, 1); s.frame(4)              # force a clean panel redraw
+        s.poke(0x06AA, 1); s.settle_display()      # force a clean panel redraw
         nc = s.peek(pnm + idx); sc = s.peek(psc + idx)
         lg, rg = s.cell(nc - 1, sc), s.cell(nc + 2, sc)
         ok = s.cell(nc, sc) == d0 and s.cell(nc + 1, sc) == d3

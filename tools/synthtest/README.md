@@ -65,6 +65,8 @@ prints a grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
 | `scenarios/input.py` | laptop-play controls (run near the end): Up/Down auto-repeat, Tab page flip, arrow keys, plain + Shift letter shortcuts, 16-bit inert strike-through, preset names + `SAVED` flash, Return saves a preset |
 | `scenarios/review2026.py` | 18 regressions for the 2026-11 deep review (`docs/DEEP_REVIEW_2026-11.md`), run last: 16-bit switch keeps SKCTL/IRQEN, HPF every note sounds, separate live/sequencer gates, drum key not arpeggiated + shows `DRM`, vibrato never wraps, long labels intact, GLIDE inert in 16-bit, unison DETUNE, preset bank clear of DOS, ATTACK 0 instant, LFO rate independent of depth, glide big-leap + legato, RHYTHM locked to the pattern, Shift+Tab, step-entry rest/undo, BUZZ dodges silent dividers |
 | `scenarios/proposals.py` | the P1–P6 proposals, run after review2026: GRIT timbre + dead dividers (8-bit and 16-bit, BUZZ too), non-destructive SELECT arm + Shift+`<` CLEAR, OCTAVE cap in 8-bit modes, disk presets (error path + private-emulator round trip via the host device as `D:`), DLI bands + PMG focus bar / playhead |
+| `scenarios/review2.py` | second deep review: allocator never steals a held voice, diagonal, drum peak, SELECT+RHYTHM, release onset, Backspace after 16 steps, CLEAR head, key indicator, focused strike, unison-safe dodge, 15 KHZ table, zero frame overruns, 384-combo mode matrix |
+| `fuzz.py` | standalone chaos fuzzer with per-frame invariants (`python3 -m tools.synthtest.fuzz --seed N --steps N`) |
 
 ## Adding a test
 
