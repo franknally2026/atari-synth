@@ -117,7 +117,8 @@ def p1_grit_dodges_dead_dividers_8bit(s, rep):
             s.poke(PORTA_CUR, 30); s.frame(1)                # dead divider 30
             seen.append(s.chan(1)[0])
         s.set("porta_rate", 0); s.set("wave", 0)
-    rep.check("AUDF 30 is never emitted (moved to 31)", 30 not in seen and 31 in seen, f"{seen}")
+    # (review 2: voice 0 is a base voice -> it steps SHARPER, 30 -> 29)
+    rep.check("AUDF 30 is never emitted (moved to 29)", 30 not in seen and 29 in seen, f"{seen}")
 
 
 def p1_poly_never_silent_16bit(s, rep):
@@ -141,7 +142,7 @@ def p1_poly_never_silent_16bit(s, rep):
         m = 15 if wave == 2 else 31
         nm = "BUZZ" if wave == 2 else "GRIT"
         rep.check(f"16-BIT {nm} note {note}: divider moved off the dead one",
-                  (base + 7) % m == 0 and f == base + 1, f"base={base} out={f}")
+                  (base + 7) % m == 0 and f == base - 1, f"base={base} out={f}")  # base voice: N-1
         rep.check(f"16-BIT {nm} note {note}: audible", r > 0.02, f"rms={r:.4f}")
 
 

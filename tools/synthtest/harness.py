@@ -206,6 +206,26 @@ class Synth:
     def consol(self, **kw):
         self.a.consol(**kw)
 
+    def settle_display(self, limit=200):
+        """Wait until the PROGRESSIVE redraw (review 2) has caught up: the page
+        shown matches cur_param, the panel is cleared and labelled, the hint
+        line is complete, every widget shows its current value and the focus
+        label is up to date. Then two more frames for the meters/grid."""
+        for _ in range(limit):
+            self.frame(1)
+            m = self.peek(0x0600, 0xF2)                 # page 6 snapshot
+            cur, page = m[0x00], m[0x8D]
+            want = 0 if cur < 12 else (1 if cur < 16 else 2)
+            pb, pe = m[0x8F], m[0x90]
+            if page != want or m[0xEE] < 124 or m[0xEF] < pe or m[0xF0] != 0xFF:
+                continue
+            if m[0x58] != cur:                          # prev_param (focus label)
+                continue
+            if any(m[0x70 + i] != self.get_param(i) for i in range(pb, pe)):
+                continue
+            break
+        self.frame(2)
+
     # named work variables -------------------------------------------------
     def get(self, name, index=0):
         """Read a named work variable (optionally indexed for per-voice vars)."""

@@ -40,7 +40,7 @@ def _settle_then_play(s, note_a, note_b, glide, settle=30):
 def porta_param(s, rep):
     rep.section("glide: parameter (default / clamp / nav / label)")
     rep.check("GLIDE defaults to 0 (off)", s.get_param(14) == 0, s.get_param(14))
-    s.set("curparam", 14); s.frame(6)
+    s.set("curparam", 14); s.settle_display()
     rep.check("nav to GLIDE -> FX screen (page 1)", s.get("page") == 1, s.get("page"))
     s.joy(0, "right"); s.frame(100); s.joy(0, "centre"); s.frame(2)
     hi = s.get_param(14)

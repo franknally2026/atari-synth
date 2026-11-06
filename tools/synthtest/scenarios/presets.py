@@ -33,7 +33,7 @@ def _load_slot(s, slot):
 def preset_param(s, rep):
     rep.section("presets: PRESET parameter (FX/PATCH screen, page 1)")
     rep.check("PRESET defaults to 0", s.get_param(15) == 0, s.get_param(15))
-    s.set("curparam", 15); s.frame(8)
+    s.set("curparam", 15); s.settle_display()
     rep.check("nav to PRESET -> FX screen (page 1)", s.get("page") == 1, s.get("page"))
     # PRESET is page-1 right column, row1 (col 21, scan 36). 'P' (col21) is now the
     # Shift+P shortcut char (opposite-video when focused), so check 'R' at col 22.

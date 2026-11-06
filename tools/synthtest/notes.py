@@ -144,6 +144,17 @@ def chromatic():
     return _parse_byte_table("chromatic")
 
 
+def chrom15():
+    """15 KHZ AUDF divisor per absolute chromatic index (its own table since
+    review 2: the NORMAL table played ~30 cents flat at 1773447/114 Hz)."""
+    return _parse_byte_table("chrom15")
+
+
+def audf_table(mode=MODE_NORMAL):
+    """The 8-bit AUDF table the engine uses in `mode`."""
+    return chrom15() if mode == MODE_15K else chromatic()
+
+
 def chrom16():
     """List of (lo, hi) 16-bit dividers per absolute chromatic index."""
     lo = _parse_byte_table("chrom16_lo")
@@ -179,7 +190,7 @@ def predicted_freq(idx, mode=MODE_NORMAL):
     if mode == MODE_16BIT:
         lo, hi = chrom16()[idx]
         return pokey_freq_16bit(lo, hi)
-    audf = chromatic()[idx]
+    audf = audf_table(mode)[idx]
     return audf_freq(audf, mode)
 
 

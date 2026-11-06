@@ -24,7 +24,7 @@ def _hit(s, decay):
 def drum_param(s, rep):
     rep.section("drum: parameter (default / clamp / nav / label)")
     rep.check("DRUM defaults to 0 (off)", s.get_param(17) == 0, s.get_param(17))
-    s.set("curparam", 17); s.frame(6)
+    s.set("curparam", 17); s.settle_display()
     rep.check("nav to DRUM -> sequencer screen (page 2)", s.get("page") == 2, s.get("page"))
     s.joy(0, "right"); s.frame(100); s.joy(0, "centre"); s.frame(2)
     hi = s.get_param(17)
@@ -110,15 +110,18 @@ def drum_acoustic(s, rep):
     rep.check("drum strikes channel 4 with the noise distortion (dist 0)",
               (c4 & 0x0F) >= 12 and (c4 >> 5) == 0, f"AUDC4={c4:#x} AUDF4={f4}")
     # PCM timbre confirmation (best-effort: the AUDIO_RECORD tap can return an
-    # empty buffer late in a long run; retry, and if it stays empty fall back to
-    # the register proof rather than fail spuriously).
+    # empty -- or, after the bridge AUDIO_STATE scenarios, a ~10x too quiet and
+    # choppy -- buffer while the channel-4 registers are identical; retry, and
+    # if it stays degraded fall back to the register proof rather than fail
+    # spuriously). A healthy full-level hit captures at rms ~0.065.
+    TAP_OK = 0.02
     clip = None
     for _ in range(3):
         _hit(s, 4); s.frame(1)
         clip = s.capture("drum_hit", 70, warmup=0)
-        if dsp.rms(clip) >= 4e-3:
+        if dsp.rms(clip) >= TAP_OK:
             break
-    if clip is not None and dsp.rms(clip) >= 4e-3:
+    if clip is not None and dsp.rms(clip) >= TAP_OK:
         feat = dsp.spectral_features(clip)
         env = dsp.envelope(clip)[1]
         rep.check("drum is broadband noise (PCM)", feat["flatness"] > 0.12,
@@ -159,6 +162,8 @@ def drum_reserves_voice3(s, rep):
         with s.frozen("read_keyboard"):
             s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
             s.set("atk", 0); s.set("sus", 14); s.set("rel", 8)
+            for fx in ("porta_rate", "detune", "hpf_cut", "arp", "drum_beat", "lfod"):
+                s.set(fx, 0)                   # (each would legitimately limit voices)
             s.poke(DRUM, 10 if drum_on else 0); s.set("lastv", 3)
             for i in range(4):
                 s.set("vlevel", 0, i); s.set("vphase", 0, i)
@@ -182,6 +187,8 @@ def drum_coexists_with_melody(s, rep):
     with s.frozen("trigger_voices"):
         s.set("clock15", 0); s.poke(0x0689, 0)
         s.set("wave", 0); s.set("volume", 12); s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0)
+        for fx in ("porta_rate", "hpf_cut", "arp", "drum_beat"):
+            s.set(fx, 0)                       # glide would retune ch1, HPF filter it
         s.set("vnote", 0, 0); s.set("vlevel", 12, 0)       # idx 0 -> ~262 Hz on ch1
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
         for i in (1, 2, 3):
@@ -247,7 +254,7 @@ def drum_lane_record(s, rep):
 def drumbeat_param(s, rep):
     rep.section("rhythm: RHYTHM parameter (sequencer screen)")
     rep.check("RHYTHM defaults to 0", s.get_param(18) == 0, s.get_param(18))
-    s.set("curparam", 18); s.frame(8)
+    s.set("curparam", 18); s.settle_display()
     rep.check("nav to RHYTHM -> sequencer screen (page 2)", s.get("page") == 2, s.get("page"))
     # 'RHYTHM' on the sequencer screen, row1 left (col 1, scan 36): 'R' = $32
     rep.check("RHYTHM label renders on the sequencer screen",

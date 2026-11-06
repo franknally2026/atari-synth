@@ -156,7 +156,7 @@ def a7_drum_key_display(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFD); s.frame(4)
         drm = [s.cell(35 + i, 0) for i in range(3)]
-        strip = [s.px(x, 187) for x in range(0, 320, 4)]
+        strip = [s.px(x, 190) for x in range(0, 320, 4)]
         s.set("note_idx", 0xFF); s.frame(4)
     want = [s.glyph(c) for c in (0x24, 0x32, 0x2D)]       # D R M
     rep.check("NOTE field reads DRM", drm == want)
@@ -260,7 +260,9 @@ def a18_buzz_never_silent(s, rep):
         f_15 = s.chan(1)[0]                                    # 15 kHz: 29 -> (30)%5==0
         s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
         s.set("wave", 0)
-    rep.check("NORMAL: the Q-key C moved off the dead divider 29", f_n == 30, f"AUDF={f_n}")
+    # (review 2 / R12: a base voice now steps SHARPER, 29 -> 28, so it can never
+    # land on its unison partner, which sits flatter)
+    rep.check("NORMAL: the Q-key C moved off the dead divider 29", f_n == 28, f"AUDF={f_n}")
     rep.check("15 KHZ: moved off a (AUDF+1)%5 divider", (f_15 + 1) % 5 != 0, f"AUDF={f_15}")
 
 

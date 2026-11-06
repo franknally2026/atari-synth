@@ -40,7 +40,7 @@ def arpmode_param(s, rep):
     rep.section("arpmode: parameter (default / clamp / label)")
     rep.check("ARPMODE defaults to 0 (UP)", s.get_param(11) == 0, s.get_param(11))
     # select param 11 and clamp via the joystick
-    s.set("curparam", 11); s.frame(6)
+    s.set("curparam", 11); s.settle_display()
     rep.check("nav to ARPMODE -> screen 1 (page 0)", s.get("page") == 0, s.get("page"))
     s.joy(0, "right"); s.frame(40); s.joy(0, "centre"); s.frame(2)
     hi = s.get_param(11)

@@ -427,6 +427,40 @@ Emulator quirk: AltirraSDL's host device joins paths with a Windows `\` on Linux
 a saved file lands next to the mapped folder as `<dir>\synth.pre`; the round-trip
 scenario moves it into the folder before loading.
 
+**`review2.py` — the second deep review (`docs/DEEP_REVIEW_2026-11b.md`), registered
+last, 14 scenarios:**
+* R1: a held live note keeps its voice and pitch while a pattern plays (NORMAL,
+  16-BIT, HPF, unison).
+* R2: a joystick diagonal adjusts nothing.
+* R3: the drum peak is emitted (DRUM 1 / 4).
+* R4: SELECT restarts RHYTHM.
+* R5: release starts within 2 frames of key-up even mid-decay.
+* R6: Backspace after a full 16-step entry.
+* R9: CLEAR leaves exactly one head arrow.
+* R10: the key indicator doesn't clip the keys.
+* R11: the strike is visible on a focused label.
+* R12: a dodged divider never lands on its unison partner.
+* R13: the 15 KHZ table is in tune.
+* R14: **zero frame overruns** during page flips, focus scrolling, PRESET-knob
+  loads and CLOCK cycling while a tempo-14 pattern plays.
+* R15: a stopped clock never leaves the sequencer's note ringing.
+* `matrix_all_modes`: the **384-combination mode matrix** (POKEY register rules,
+  ~8 minutes).
+
+Display tests must call `s.settle_display()` before reading the screen: page
+changes now draw progressively over several frames.
+
+**`fuzz.py` — chaos fuzzer (not part of `run`).**
+`python3 -m tools.synthtest.fuzz --seed N --steps N` drives random real input and
+random param changes. It checks these invariants every frame:
+* code checksum;
+* param / voice / gate / sequencer ranges;
+* SKCTL / IRQEN / AUDCTL;
+* stack depth.
+
+Every 150 steps it quiesces and checks for stuck notes or spurious retriggers.
+It also reports frame overruns. Deterministic per seed.
+
 **`combos.py` — the combination matrix:** curated musical presets (pad, lead,
 fat-arp, buzzy, and the original user case `sus3+lfo7+arp2`) each audible and
 sustained; the automated **pairwise** matrix driven through the real trigger

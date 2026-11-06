@@ -125,9 +125,13 @@ def inert_strike_16bit(s, rep):
     rep.section("ui: inert FX struck through in 16-bit clock mode (#3)")
     # GLIDE (param 14, FX screen / page 1) is dead in 16-bit -> its label gets a
     # strike line at the cell's middle row (scan 36+3=39). Check byte col 2 (x=16).
-    s.set("clock15", 2); s.poke(CUR, 14); s.frame(20)          # 16-bit, view GLIDE
+    s.set("clock15", 2); s.poke(CUR, 14); s.settle_display()  # 16-bit, view GLIDE
     struck = s.peek(s.fb_addr(16, 39))
-    rep.check("GLIDE struck through in 16-bit", struck == 0xFF, f"strikebyte={struck:#x}")
+    top = s.peek(s.fb_addr(16, 36))
+    # GLIDE is the FOCUSED label here (inverse video), so the strike is a DARK
+    # line through a lit cell (review 2 / R11: a lit line was invisible on it)
+    rep.check("GLIDE struck through in 16-bit", struck == 0x00 and top == 0xFF,
+              f"strikebyte={struck:#x} top={top:#x}")
     s.set("clock15", 0); s.poke(CUR, 0); s.frame(8)            # back to NORMAL
     s.poke(CUR, 14); s.frame(20)
     clean = s.peek(s.fb_addr(16, 39))
