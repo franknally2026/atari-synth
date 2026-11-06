@@ -35,6 +35,7 @@ def _quiet(s):
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
+    s.poke(0x06B7, 1)            # porta_timer: boot value (earlier pokes can leave it stale)
     s.frame(3)
 
 
