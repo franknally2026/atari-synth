@@ -22,12 +22,15 @@ SDLSTL  = $0230         ; OS display-list pointer (shadow)
 SDMCTL  = $022F         ; OS DMACTL shadow
 COLOR1  = $02C5         ; COLPF1 shadow (hi-res foreground luminance)
 COLOR2  = $02C6         ; COLPF2 shadow (background)
-COLOR4  = $02C8         ; COLBK shadow (border)
+COLOR4  = $02C8         ; COLBK shadow (border); OS VBI copies it to $D01A each frame
 
 CONSOL  = $D01F         ; console keys START/SELECT/OPTION (read, active low)
 KBCODE  = $D209         ; raw keyboard scan code
 SKSTAT  = $D20F         ; serial/keyboard status (read)
 SKCTL   = $D20F         ; serial/keyboard control (write)
+SKRES   = $D20A         ; write (any value) clears SKSTAT serial/keyboard status latches
+IRQEN   = $D20E         ; POKEY IRQ enable (write); shadow = POKMSK
+POKMSK  = $0010         ; OS shadow of IRQEN (the OS IRQ handler reads this)
 AUDF1   = $D200         ; channel-1 frequency divisor
 AUDC1   = $D201         ; channel-1 control (distortion | volume)
 AUDCTL  = $D208         ; POKEY global audio control
@@ -60,7 +63,7 @@ srcptr  = $CD           ; word: source (font / table / string)
 adjptr  = $CF           ; word: blit dest line / apply_adjust target
 
 ; ----- work variables (free RAM, page 6) ------------------------------------
-cur_param   = $0600     ; selected panel parameter 0..7
+cur_param   = $0600     ; selected panel parameter 0..NPARAM-1
 wave_idx    = $0601     ; 0..3  -> SQUARE/PURE/BUZZ/NOISE
 volume      = $0602     ; 0..15 (envelope peak)
 octave      = $0603     ; 0..4  (centre 2 = +0)
@@ -134,22 +137,18 @@ bc_mode    = $0662      ; blit mode: 0 = set (white on black), $FF = clear (blac
 ; LFO (vibrato) state
 lfo_rate    = $0663     ; 0..15 panel param
 lfo_depth   = $0664     ; 0..15 panel param
-lfo_level_u = $0665     ; unsigned 0..2*lfo_max triangle counter
-lfo_dir     = $0666     ; +1 / $FF
-lfo_count   = $0667     ; frames to next LFO step
-lfo_offset  = $0668     ; signed pitch offset added to AUDF
-lfo_max     = $0669
-lfo_max2    = $066A
+lfo_phase   = $0665     ; LFO phase accumulator (0..255 = one cycle; 0 = zero
+                        ; crossing, so poking 0 restarts it cleanly)
+lfo_offset  = $0668     ; signed vibrato offset (-8..+8) before pitch scaling
+                        ; ($0666/$0667/$0669/$066A: free, old triangle state)
 ; draw_param scratch (NOT touched by draw_knob/num2)
 dp_val      = $066B
 dp_numcol   = $066C
 dp_scan     = $066D
 ; DETUNE (fat pitch)
 detune      = $066E     ; 0..15 panel param
-detune_amt  = $066F     ; detune >> 2 (per-voice AUDF step)
-prev_disp   = $0670     ; NPARAM bytes ($0670-$067B): last displayed value
-dvoff       = $06C1     ; 4 bytes: per-voice detune AUDF offset (moved up: prev_disp
-                        ; grew with NPARAM and reached the old $0680 slot)
+prev_disp   = $0670     ; NPARAM bytes ($0670-$0682): last displayed value
+                        ; ($06C1-$06C4: free, old per-voice detune table)
 ; arpeggiator
 arp_rate    = $0684     ; 0 = off, 1..15 = step speed
 arp_step    = $0685     ; pattern position 0..3
@@ -172,7 +171,9 @@ drum_key    = $06C8     ; previous drum-key ('1') state (edge detect for live hi
 drum_beat   = $06C9     ; DRUMBEAT param: 0 off, 1..15 auto drum-machine rate
 dbeat_timer = $06CA     ; frames to next tempo beat
 dbeat_cnt   = $06CB     ; tempo beats remaining until the next auto drum hit
-preset_bank = $0700     ; 4 slots x NSAVE bytes of saved params (page 7, free RAM)
+preset_bank = $6180     ; 4 slots x NSAVE bytes of saved params, just above linetab.
+                        ; (It used to sit at $0700 -- DOS 2.x's FMS code lives there,
+                        ; so seeding the bank wrecked DOS and a RESET -> DOSINI crashed.)
 sustain_ped = $0687     ; 1 while OPTION held -> notes don't release
 vlimit      = $0688     ; active voice count: 4 (8-bit) or 2 (16-bit)
 prev_clkm   = $0689     ; previous clock mode (detect change -> reset voices)
@@ -218,8 +219,23 @@ acchi       = $06D7     ; add_scaled16 product (high)
 scl_sgn     = $06D8     ; add_scaled16 saved signed offset
 dct_col     = $06D9     ; draw_clk_toggle: clock-name start column (from p_knobcx)
 dct_scan    = $06DA     ; draw_clk_toggle: clock-name scanline (from p_scan)
+nav_base    = $06DB     ; read_navkeys: KBCODE with the Shift/Ctrl bits masked off
+nav_shift   = $06DC     ; read_navkeys: 1 = a modifier (Shift) is held this frame
+seq_voice   = $06DD     ; voice gated by the SEQUENCER ($FF = none). The live key
+                        ; gates held_voice; keeping the two apart lets you hold a
+                        ; live note over playback (and stops steps cutting it off)
+alim        = $06DE     ; voices the allocator may use this frame (1..4): 4 normal,
+                        ; 3 with DRUM (ch4 reserved), 2 with HP FILTER (ch3/ch4 are
+                        ; the filter clocks), 1 with HPF+DRUM, 2 in 16-bit
+unison      = $06DF     ; 1 = DETUNE>0: each note sounds a detuned voice PAIR (x, x^1)
+seq_stepped = $06E1     ; 1 on frames where the sequencer clock advanced a step
+dv_raw      = $06E2     ; scale_off: signed offset in / result out
+dv_audf     = $06E3     ; scale_off: note AUDF the offset is scaled to
+sc_mag      = $06E4     ; scale_off: |offset| (shifted out bit by bit)
+sc_bl       = $06E5     ; scale_off: multiplicand (lo/hi)
+sc_bh       = $06E6
 
-NPARAM = 19             ; ...page2 16 HPF, 17 PRESET, 18 DRUMBEAT
+NPARAM = 19             ; 0-11 VOICE screen, 12-15 FX/PATCH, 16-18 SEQUENCER
 NSAVE  = 18             ; saved params per preset = all 19 except PRESET (skipped by index)
 PRESET_IDX = 15         ; PRESET param's index in the new layout
 PG2BASE = 16            ; first param index on page 2 (the third page)
@@ -245,6 +261,14 @@ NSHORT   = 19           ; 12 plain (page 0 + DETUNE) + 7 Shift (the rest) = all 
 HL_STYLE = 1
 
 ; --- DEMO: DLI colour palette (0 = cool blue/green, 1 = warm orange/gold)
+; EMU_KBD_IRQ: 0 = shipping/real-hardware build (no POKEY IRQs — fixes bugs #2/#3).
+; 1 = test-only build that enables the keyboard IRQ so the headless AltirraSDL bridge
+; can inject cooked keys (its CanPushKey gate needs IRQEN bit6). Build the test binary
+; with `mads -d:EMU_KBD_IRQ=1 ...`. NEVER ship EMU_KBD_IRQ=1 — it dead-keys real hw.
+    .ifndef EMU_KBD_IRQ
+EMU_KBD_IRQ = 0
+    .endif
+
 PALETTE = 0
     .if PALETTE = 0
 TITLE_COL = $90         ; band A (title row): blue hue, near-black bg + bright text
@@ -264,8 +288,43 @@ main
         sta CRSINH
         lda #$FF
         sta NOCLIK
-        lda #$03
+        ; ---- known, launcher-independent POKEY state ----------------------
+        ; Don't inherit whatever a cartridge / flash-cart / DOS left in POKEY.
+        ; Silence all four channels and clear AUDCTL up front so there's no stray
+        ; tone or leftover join/clock config before the engine's first frame.
+        lda #0
+        sta AUDCTL              ; no joins, 64kHz base (update_sound re-sets per mode)
+        ldx #7
+clr_pokey
+        sta AUDF1,x             ; AUDF1/AUDC1 .. AUDF4/AUDC4 ($D200-$D207) = 0
+        dex
+        bpl clr_pokey
+        lda #$03                ; keyboard scan + debounce; serial OFF
         sta SKCTL
+        ; IRQ enables: NONE (verified on real hardware 2026-06-17). The synth POLLS
+        ; KBCODE/SKSTAT/CONSOL every frame; KBCODE is kept current by POKEY's keyboard
+        ; SCAN logic (SKCTL bit1, set above), independent of the keyboard IRQ. Turning
+        ; the keyboard IRQ OFF removes the OS keyboard ISR, whose VBI auto-repeat fired
+        ; the console-speaker key-click on a timer (real-hw bug #3 "sounds on a regular
+        ; interval") and whose debounce desynced with our direct KBCODE poll after a
+        ; few presses (real-hw bug #2 "keyboard stops after changing params"). Both
+        ; bugs are gone on real hardware with IRQEN=0. (Enabling the keyboard IRQ and
+        ; servicing it with our own minimal handler was tried and DEAD the keyboard on
+        ; real hardware — do NOT re-enable it.) IRQEN=0 also covers INHERITING the
+        ; launcher's serial/timer enables: in 16-BIT mode AUDCTL=$78 clocks ch1/ch3 at
+        ; 1.79MHz through POKEY's serial/timer logic, and a stray serial/timer IRQ
+        ; would fire faster than its handler returns and HARD-LOCK the machine.
+        ; NOTE: the headless AltirraSDL test bridge injects cooked keys through POKEY's
+        ; key queue, which only releases a key to KBCODE while the keyboard IRQ is
+        ; enabled (ATPokeyEmulator::CanPushKey tests mIRQST & mIRQEN & $40). So the
+        ; emulator key-injection tests need a build with the IRQ on; see EMU_KBD_IRQ.
+    .if EMU_KBD_IRQ
+        lda #$40                ; EMU TEST BUILD ONLY: keyboard IRQ on so AltirraSDL can
+    .else                       ; inject cooked keys. NEVER ship this — it dead-keys real hw.
+        lda #$00                ; shipping/real-hw: no POKEY IRQs (fixes bugs #2/#3)
+    .endif
+        sta POKMSK
+        sta IRQEN
 
         jsr gr8_init            ; set up GR.8 + clear
 
@@ -310,11 +369,7 @@ init_voice
         sta lfo_rate
         lda #0
         sta lfo_depth
-        sta lfo_level_u
         sta lfo_offset
-        lda #1
-        sta lfo_dir
-        sta lfo_count
         lda #0
         sta detune
         sta arp_rate
@@ -349,7 +404,11 @@ init_voice
         sta drum_timer
         sta dbeat_timer
         sta dbeat_cnt
+        lda #0
+        sta lfo_phase           ; LFO starts at its zero crossing
+        sta seq_stepped
         lda #$FF
+        sta seq_voice           ; sequencer gate: nothing held
         sta prev_page           ; force first-frame page render
         sta prev_hint           ; force first-frame hint-line draw
         sta seq_prevn
@@ -388,6 +447,10 @@ preset_copy
         sta preset_bank,x
         dex
         bpl preset_copy
+        jsr preset_load          ; boot sound == slot 0 (INIT), which the PRESET
+                                 ; cell shows -- the defaults above used to differ
+                                 ; from INIT (SQUARE vs PURE), so re-selecting INIT
+                                 ; changed the sound
 
         jsr draw_static_gfx     ; panel labels + piano keyboard (once)
 
@@ -396,34 +459,17 @@ loop
         lda #0
         sta dli_idx             ; DEMO: restart colour-band sequence for this frame
         sta ATRACT
-        ; voice count: 16-bit mode (clock 2) uses 2 voices, else 4
-        ldx #4
-        lda clock15
-        cmp #2
-        bne lp_vl
-        ldx #2
-lp_vl
-        stx vlimit
-        ; reset all voices when the clock/range mode changes (avoid stuck notes)
-        lda clock15
-        cmp prev_clkm
-        beq lp_same
-        sta prev_clkm
-        lda #$FF                ; clock mode changed -> force a panel redraw so the
-        sta prev_page           ; 16-bit inert-strikes refresh on the current page
-        ldx #3
-lp_clr
-        lda #0
-        sta voice_level,x
-        sta voice_phase,x
-        dex
-        bpl lp_clr
-        lda #$FF
-        sta held_voice
-        ldx vlimit              ; next note -> voice 0 (and keep last_voice valid
-        dex                     ; for the new vlimit after a mode change)
-        stx last_voice
+        jsr mode_sync           ; voice limits + clock-change reset
 lp_same
+        ; Keep the keyboard scan healthy on real hardware. In 16-BIT mode AUDCTL=$78
+        ; clocks POKEY's serial logic, which latches stale serial-status bits and wedges
+        ; the keyboard debounce after a few frames — without this, 16-BIT mode stops
+        ; responding to the keyboard. Clear the status latches and re-assert the scan
+        ; config every frame: cheap, idempotent, and harmless (bit1 stays high, so the
+        ; live key is never dropped). REQUIRED for 16-BIT — verified on real hardware.
+        sta SKRES               ; (any write) clear stale serial/keyboard status latches
+        lda #$03
+        sta SKCTL               ; keyboard scan + debounce, serial off
         jsr read_keyboard
         jsr read_console
         jsr read_navkeys        ; arrows -> kbd_dir; Tab = page flip; Return = save
@@ -432,6 +478,14 @@ lp_same
         jsr update_input
         jsr preset_tick         ; PRESET knob -> load; fire on PRESET -> save
         jsr saved_flash_tick    ; tick the "SAVED" flash on the PRESET cell
+        jsr mode_sync           ; AGAIN: update_input / preset_tick may have just
+                                ; changed CLOCK/DRUM/HPF/DETUNE. Everything below
+                                ; (arp/seq allocation, update_sound's voice loop)
+                                ; must see THIS frame's limits -- a stale vlimit=4
+                                ; on the frame CLOCK became 16-BIT ran the 16-bit
+                                ; output for voices 2/3 at Y=8/12, i.e. it wrote
+                                ; AUDCTL/STIMER/SKRES/POTGO and SKCTL=0 / IRQEN=nhi
+                                ; (POKEY reset + stray IRQ enables)
         jsr lfo_tick
         jsr arp_tick
         jsr seq_tick
@@ -441,14 +495,82 @@ lp_same
         jsr update_display
         jmp loop
 
+; mode_sync: derive the per-frame voice limits from the current params and, on
+; a CLOCK change, silence every voice. Called at the top of the frame and again
+; after the input handlers, so the engine never runs with stale limits.
+mode_sync
+        ; voice count: 16-bit mode (clock 2) uses 2 voices, else 4
+        ldx #4
+        lda clock15
+        cmp #2
+        bne ms_vl
+        ldx #2
+ms_vl
+        stx vlimit
+        ; allocator limit: which voices a NEW note may take. Channels 3/4 double as
+        ; the HP-filter clocks and channel 4 as the drum, so a melody note there
+        ; would be silenced or stomped. (16-bit: both pairs are voices; FX inert.)
+        cpx #2
+        beq ms_alim             ; 16-bit -> alim = 2
+        ldx #4
+        lda drum_dec
+        beq ms_nodrum
+        ldx #3                  ; DRUM on -> ch4 belongs to the drum
+ms_nodrum
+        lda hpf_cut
+        beq ms_alim
+        ldx #2                  ; HPF on -> ch3 (and ch4) clock the filters
+        lda drum_dec
+        beq ms_alim
+        ldx #1                  ; HPF + DRUM -> only ch1 is filtered & free
+ms_alim
+        stx alim
+        ldy #0                  ; DETUNE -> unison pairs (needs >= 2 voices)
+        lda detune
+        beq ms_uni
+        cpx #2
+        bcc ms_uni
+        iny
+ms_uni
+        sty unison
+        ; reset all voices when the clock/range mode changes (avoid stuck notes)
+        lda clock15
+        cmp prev_clkm
+        beq ms_same
+        sta prev_clkm
+        lda #$FF                ; clock mode changed -> force a panel redraw so the
+        sta prev_page           ; 16-bit inert-strikes refresh on the current page
+        ldx #3
+ms_clr
+        lda #0
+        sta voice_level,x
+        sta voice_phase,x
+        dex
+        bpl ms_clr
+        lda #$FF
+        sta held_voice
+        sta seq_voice
+        sta prev_held           ; drop the live-key edge too, so a note HELD across
+                                ; the clock change re-triggers in the new mode instead
+                                ; of staying silent until the key is released/repressed
+        ldx vlimit              ; next note -> voice 0 (and keep last_voice valid
+        dex                     ; for the new vlimit after a mode change)
+        stx last_voice
+ms_same
+        rts
+
 ; ============================================================================
-;  ENGINE  (unchanged from the text-mode version)
+;  ENGINE
 ; ============================================================================
 read_keyboard
         lda SKSTAT
         and #$04
         bne rk_none
         lda KBCODE
+        cmp #$40                ; bit6 (Ctrl = arrows) or bit7 (Shift = shortcuts) set
+        bcs rk_none             ; -> a nav/shortcut key, never a piano note. Without
+                                ; this, masking #$3F collapsed e.g. Shift+W ($AE) onto
+                                ; W's note ($2E) and blipped a note on every shortcut.
         and #$3F
         ldx #NUMKEYS-1
 rk_search
@@ -503,71 +625,122 @@ rc_nosel
         sta con_prev
         rts
 
-; Navigation keys (laptop play, no joystick needed). The Atari arrow keys are
-; Ctrl + the -/=/+/* keys; Ctrl sets KBCODE bit6 ($40), so they read UNMASKED as
-; $4E/$4F/$46/$47 (read_keyboard masks #$3F for the note matrix and ignores
-; these). Arrows set kbd_dir level bits -> update_input gives them the same
-; nav/adjust/auto-repeat as the joystick. Tab/Return are edge-triggered via nav_prev.
-;   Up=$4E Down=$4F Left=$46 Right=$47   Tab=$2C (page flip)   Return=$0C (save)
+; Navigation keys (laptop play, no joystick needed).
+;
+; HARDWARE NOTE (verified on a real Atari, 2026-06-16): KBCODE's modifier bits
+; and the arrow keys do NOT match the atari800/Altirra convention this code was
+; first written against:
+;   * Shift sets KBCODE bit6 ($40)  (the emulator used bit7 $80).
+;   * The arrow keys read BARE -- Up=$0E Down=$0F Left=$06 Right=$07 -- with NO
+;     modifier bit (the emulator delivered Ctrl+arrow as $4E/$4F/$46/$47).
+; So we mask KBCODE to #$3F (base code) and match arrows/Tab/Return/shortcuts on
+; the base, and treat ANY modifier bit (#$C0) as Shift. Masking the base makes
+; the arrows work whether they arrive bare ($06) or Ctrl-modified ($46), and the
+; #$C0 test catches Shift whether it lands on bit6 (hardware) or bit7 (emulator),
+; so the same binary is correct in both places. Shift is matched (not ignored)
+; because plain and Shift letter shortcuts share base codes (e.g. L and ^L).
+; Arrows set kbd_dir level bits -> update_input gives them the same nav/adjust/
+; auto-repeat as the joystick. Tab/Return are edge-triggered via nav_prev.
+;   base: Up=$0E Down=$0F Left=$06 Right=$07   Tab=$2C (page flip)  Return=$0C
 read_navkeys
         lda #0
         sta kbd_dir
         lda SKSTAT
         and #$04
-        bne rn_none             ; no key down
+        beq rn_haskey           ; (rn_none is out of beq range from here)
+        jmp rn_none
+rn_haskey
         lda KBCODE
-        cmp #$4E                ; UP    (Ctrl+MINUS)
+        and #$3F                ; base code (drop Shift/Ctrl modifier bits)
+        sta nav_base
+        lda KBCODE
+        and #$C0                ; any modifier bit set -> treat as Shift
+        beq rn_sh0
+        lda #1
+rn_sh0
+        sta nav_shift
+        lda nav_base
+        cmp #$0E                ; UP    ('-')
         bne rn_n1
         lda #$01
         sta kbd_dir
         jmp rn_seen
 rn_n1
-        cmp #$4F                ; DOWN  (Ctrl+EQUALS)
+        cmp #$0F                ; DOWN  ('=')
         bne rn_n2
         lda #$02
         sta kbd_dir
         jmp rn_seen
 rn_n2
-        cmp #$46                ; LEFT  (Ctrl+PLUS)
+        cmp #$06                ; LEFT  ('+')
         bne rn_n3
         lda #$04
         sta kbd_dir
         jmp rn_seen
 rn_n3
-        cmp #$47                ; RIGHT (Ctrl+ASTERISK)
+        cmp #$07                ; RIGHT ('*')
         bne rn_n4
         lda #$08
         sta kbd_dir
         jmp rn_seen
 rn_n4
-        cmp #$2C                ; Tab -> cycle page (edge only, no repeat)
+        ; Tab / Return / Space / Backspace act once per press. The edge test
+        ; compares the RAW KBCODE with last frame's (as the shortcuts do): the
+        ; old test compared nav_prev with the bare base code, which never matches
+        ; while Shift/Ctrl is held -> Shift+Tab flipped pages 50x a second.
+        ldx KBCODE
+        cpx nav_prev
+        bne rn_fresh
+        jmp rn_seen             ; still held -> nothing new
+rn_fresh
+        cmp #$2C                ; Tab -> next page, Shift+Tab -> previous page
         bne rn_n5
-        ldx nav_prev
-        cpx #$2C
-        beq rn_seen
+        lda nav_shift
+        bne rn_tab_back
         jsr page_flip
+        jmp rn_seen
+rn_tab_back
+        jsr page_flip_back
         jmp rn_seen
 rn_n5
         cmp #$0C                ; Return -> save preset (joystick-fire substitute)
-        bne rn_short
-        ldx nav_prev
-        cpx #$0C
-        beq rn_seen
+        bne rn_n6
         jsr nav_save_preset
         jmp rn_seen
+rn_n6
+        cmp #$21                ; Space -> step entry: enter a REST step
+        bne rn_n7
+        jsr seq_is_stepentry
+        bne rn_short
+        lda #$FF
+        jsr seq_step_write
+        jmp rn_seen
+rn_n7
+        cmp #$34                ; Backspace -> step entry: delete the last step
+        bne rn_short
+        jsr seq_is_stepentry
+        bne rn_short
+        jsr seq_step_back
+        jmp rn_seen
 rn_short
-        ; letter shortcut: a free letter that's underlined in a param's label jumps
-        ; the selection straight to that param (A still holds raw KBCODE here). Only
-        ; the 6 params whose letter is UNIQUE have an entry (see shortcut_kc).
+        ; letter shortcut: a free letter underlined in a param's label jumps the
+        ; selection straight to that param. Match on the base code AND the Shift
+        ; flag (a plain letter and its Shift twin share a base code).
         ldx #NSHORT-1
 rn_short_l
+        lda shortcut_sh,x
+        cmp nav_shift
+        bne rn_short_nx
+        lda nav_base
         cmp shortcut_kc,x
         beq rn_short_hit
+rn_short_nx
         dex
         bpl rn_short_l
         jmp rn_seen             ; not a shortcut key
 rn_short_hit
-        cmp nav_prev            ; A = this key = shortcut_kc[x]; held -> no re-jump
+        lda KBCODE              ; held across frames -> no re-jump (edge detect)
+        cmp nav_prev
         beq rn_seen
         lda shortcut_param,x    ; jump (cur_param drives the page too)
         sta cur_param
@@ -600,6 +773,21 @@ pf_to2
         sta cur_param
         rts
 
+; Shift+Tab: jump to the first param of the PREVIOUS page (0->2->1->0).
+page_flip_back
+        lda cur_param
+        cmp #PER_PAGE           ; page 0 -> page 2
+        bcc pf_to2
+        cmp #PG2BASE            ; page 1 -> page 0
+        bcc pfb_to0
+        lda #PER_PAGE           ; page 2 -> page 1
+        sta cur_param
+        rts
+pfb_to0
+        lda #0
+        sta cur_param
+        rts
+
 ; Return mirrors the joystick fire button: save the patch, but only while the
 ; PRESET param is selected. Keep prev_preset in sync so preset_tick won't reload.
 nav_save_preset
@@ -616,12 +804,16 @@ seq_toggle_play
         lda seq_play
         eor #1
         sta seq_play
-        beq stp_done            ; just stopped
+        bne stp_start
+        lda #$FF                ; just stopped -> release the sequencer's note
+        sta seq_voice
+        rts
+stp_start
         lda #0                  ; just started: from step 0, fire soon
         sta seq_pos
         lda #1
         sta seq_timer
-stp_done
+        sta dbeat_cnt           ; RHYTHM restarts with the pattern (hit on step 0)
         rts
 
 ; SELECT = real-time record: arming clears the pattern and STARTS the clock so
@@ -662,17 +854,10 @@ str_done
 ;  Step sequencer: record note onsets into a 16-step pattern; when playing,
 ;  step at the TEMPO rate and trigger each step's note via trigger_note.
 ; ----------------------------------------------------------------------------
-seq_tick
-        lda seq_rec             ; --- record: detect a new note onset ---
-        beq sq_norec
-        lda note_idx
-        cmp #$FF
-        beq sq_recdone
-        cmp seq_prevn
-        beq sq_recdone          ; same held note -> not a new onset
-        ldy seq_play
-        bne sq_latch            ; PLAYING+REC = real-time: latch; clock writes it
-        ldx seq_wpos            ; STOPPED+REC = step entry: write here, advance
+; step entry: write A at the write head, advance it (wrap at 16) and grow the
+; loop length to the furthest step written.
+seq_step_write
+        ldx seq_wpos
         sta seq_notes,x
         inx
         cpx seq_len             ; grow loop length to the furthest step filled
@@ -686,6 +871,49 @@ sq_wok
         stx seq_wpos
         lda #1
         sta seq_dirty
+        rts
+
+; step entry Backspace: step the write head back one, blank that step and, if
+; it was the last step of the loop, shorten the loop. No-op at step 0.
+seq_step_back
+        ldx seq_wpos
+        beq ssb_done
+        dex
+        stx seq_wpos
+        lda #$FF
+        sta seq_notes,x
+        inx
+        cpx seq_len             ; deleted the final step -> loop ends before it
+        bne ssb_dirty
+        dex
+        stx seq_len
+ssb_dirty
+        lda #1
+        sta seq_dirty
+ssb_done
+        rts
+
+; Z flag set (BEQ) <=> step entry is active (record armed, clock stopped)
+seq_is_stepentry
+        lda seq_rec
+        beq sie_no
+        lda seq_play
+        rts                     ; play=0 -> Z set
+sie_no
+        lda #1                  ; Z clear
+        rts
+
+seq_tick
+        lda seq_rec             ; --- record: detect a new note onset ---
+        beq sq_norec
+        lda note_idx
+        cmp #$FF
+        beq sq_recdone
+        cmp seq_prevn
+        beq sq_recdone          ; same held note -> not a new onset
+        ldy seq_play
+        bne sq_latch            ; PLAYING+REC = real-time: latch; clock writes it
+        jsr seq_step_write      ; STOPPED+REC = step entry: write here, advance
         lda note_idx
         jmp sq_recdone
 sq_latch
@@ -707,6 +935,8 @@ sq_playing
         beq sq_step
         rts
 sq_step
+        lda #1                  ; tell drum_beat_tick a step boundary passed
+        sta seq_stepped
         lda #16                 ; reload: interval = (16-tempo)*2 + 2 frames
         sec
         sbc tempo
@@ -725,14 +955,9 @@ sq_step
 sq_nodrum
         cmp #$FF
         bne sq_playnote
-        lda seq_rec             ; rest step -> silence the gap by releasing the held
-        beq sq_restrel          ; voice. Playback always releases; while recording,
-        lda note_idx            ; keep a LIVE-held note (don't cut your own playing)
-        cmp #$FF                ; but still release when only monitoring (no key down).
-        bne sq_nostep
 sq_restrel
-        lda #$FF
-        sta held_voice
+        lda #$FF                ; rest step -> release the SEQUENCER's voice. A note
+        sta seq_voice           ; you hold live has its own gate and keeps ringing.
         jmp sq_nostep
 sq_playnote
         sta tmpA
@@ -740,13 +965,14 @@ sq_playnote
         beq sq_pn_go            ; you're already holding live -> that would double it
         lda tmpA                ; (two unison voices) and re-attack your sustained note
         cmp note_idx            ; every loop. note_idx is the live semitone; tmpA is the
-        beq sq_nostep           ; step's. Same -> skip the clock trigger, keep monitoring.
-sq_pn_go
+        beq sq_restrel          ; step's. Same -> skip the clock trigger (and let go
+sq_pn_go                        ; of the previous step's voice); keep monitoring.
         ldy octave
         lda octave_base,y
         clc
         adc tmpA
         jsr trigger_note
+        stx seq_voice           ; the sequencer gates its own note
 sq_nostep
         lda seq_rec             ; real-time: capture the live note into this step
         beq sq_adv
@@ -766,6 +992,11 @@ sq_nostep
 sq_cap
         ldx seq_pos
         sta seq_notes,x
+        lda seq_len             ; a real-time take on an empty pattern spans the
+        bne sq_haslen           ; whole 16-step loop: pin the length (0 = "16") so a
+        lda #16                 ; later step-entry edit (stop while armed) can't
+        sta seq_len             ; shrink the loop to the steps it wrote
+sq_haslen
         lda #1
         sta seq_dirty
         lda #$FF
@@ -874,22 +1105,22 @@ aa_store
         sta (adjptr),y
         rts
 
+; Live keyboard -> voices. The live key owns its OWN gate (held_voice); the
+; sequencer gates seq_voice, so the two never fight: a step can't cut off a note
+; you are holding, and playing along doesn't silence the running pattern.
 trigger_voices
         lda arp_rate
-        bne tv_done             ; ARP on -> arp_tick triggers notes instead
+        beq tv_live
+        lda #$FF                ; ARP on -> arp_tick triggers notes instead. Forget
+        sta prev_held           ; the last live note, so the same key re-fires once
+        rts                     ; ARP is switched off again
+tv_live
         lda note_idx
         cmp #$FD                ; $FD(drum)/$FE/$FF are not pitched notes -> no
         bcc tv_keydown          ; voice trigger (the drum is handled separately)
-        ; no pitched live key down. Always clear the live-key edge so the SAME
-        ; note can re-fire on its next press. While the clock runs (PLAYBACK *or*
-        ; real-time RECORD) leave held_voice alone: the sequencer owns the gate, so
-        ; a stepped note sustains its whole step AND overdub playback is audible
-        ; while armed (REC used to force-release here -> near-silent monitoring).
-        lda #$FF
-        sta prev_held
-        ldy seq_play            ; test the clock WITHOUT disturbing A (= $FF)
-        bne tv_done             ; clock running -> sequencer manages the voice gate
-        sta held_voice          ; stopped -> release everything (A = $FF)
+        lda #$FF                ; no pitched live key: clear the edge (so the SAME
+        sta prev_held           ; note re-fires on its next press) and release the
+        sta held_voice          ; live gate
 tv_done
         rts
 tv_keydown
@@ -901,52 +1132,94 @@ tv_keydown
         clc
         adc note_idx
         jsr trigger_note
+        stx held_voice          ; live gate -> the new note's (base) voice
         rts
 
-; trigger_note: A = absolute chromatic index -> grab next voice, start attack
+; trigger_note: A = absolute chromatic index -> start a note.
+; Returns X = the voice to GATE (the caller stores it in held_voice/seq_voice).
+; In UNISON (DETUNE>0) the note sounds on a voice pair (X, X^1); update_sound
+; gates the partner along with X.
 trigger_note
         cmp #65                 ; clamp to chromatic table (0..64)
         bcc tn_ok
         lda #64
 tn_ok
         sta tmpA
-        lda porta_rate          ; portamento on -> MONOPHONIC glide on voice 0
-        beq tn_alloc            ; (the new note slides from the previous pitch)
+        lda porta_rate          ; GLIDE on (8-bit only: inert in 16-bit, where the
+        beq tn_alloc            ; pairs are joined) -> MONOPHONIC glide on voice 0
+        lda clock15
+        cmp #2
+        beq tn_alloc
         ldx #0
-        lda voice_phase,x
-        bne tn_setnote          ; voice 0 already sounding -> glide from it
-        ldy tmpA                ; voice 0 idle -> snap glide origin to target
-        lda chromatic,y         ; (so the first note doesn't swoop in)
-        sta porta_cur
-        jmp tn_setnote
+        jsr tn_glide_v
+        lda unison              ; unison -> voice 1 glides alongside, detuned
+        beq tn_g1
+        ldx #1
+        jsr tn_glide_v
+        ldx #0
+tn_g1
+        rts
 tn_alloc
-        ldx last_voice
-        inx
-        cpx vlimit              ; wrap when x >= vlimit (16-bit drops 4->2, so a
-        bcs tn_wrap0            ; stale last_voice of 2/3 must still wrap)
-        cpx #3                  ; reserve voice 3 (channel 4) for the drum in 8-bit
-        bne tn_nowrap           ; mode when DRUM is enabled, else a melody note here
-        lda clock15             ; gets stomped by the drum's noise -> sounds wrong.
-        cmp #2                  ; 16-bit: voice 3 doesn't exist (vlimit=2) -> n/a
-        beq tn_nowrap
-        lda drum_dec            ; DRUM off -> voice 3 is a normal melody voice
-        beq tn_nowrap
-tn_wrap0
-        ldx #0                  ; skip voice 3 -> melody uses voices 0..2
+        lda unison
+        bne tn_pair
+        ldx last_voice          ; round-robin over the voices this frame allows
+        inx                     ; (alim: HPF/DRUM reserve ch3/ch4; a stale
+        cpx alim                ; last_voice >= alim must still wrap)
+        bcc tn_nowrap
+        ldx #0
 tn_nowrap
         stx last_voice
-tn_setnote
+        jmp tn_start            ; (returns X = voice)
+tn_pair
+        lda last_voice          ; next pair: base = (last|1)+1, partner = base+1
+        ora #1
+        tax
+        inx
+        inx                     ; X = partner of the next pair
+        cpx alim
+        bcc tn_pok
+        ldx #1                  ; doesn't fit -> wrap to pair (0,1)
+tn_pok
+        stx last_voice
+        jsr tn_start            ; partner (gets the detune offset)
+        dex
+        jmp tn_start            ; base voice; returns X = base = the gate owner
+
+; start voice X on note tmpA from silence (preserves X)
+tn_start
         lda tmpA
         sta voice_note,x
         lda #0
         sta voice_level,x
         lda #PH_ATTACK
         sta voice_phase,x
-        lda atk_rate
-        clc
-        adc #1
+        lda #1                  ; first envelope step next frame (ATTACK 0 = instant)
         sta voice_count,x
-        stx held_voice
+        rts
+
+; glide voice X to note tmpA (preserves X). An idle voice snaps its glide origin
+; to the target (no swoop on the first note) and attacks from silence. A sounding
+; voice plays LEGATO: the pitch slides from where it is and the envelope is NOT
+; restarted from 0 (that used to click/dip on every glided note); a releasing
+; voice re-attacks from its current level.
+tn_glide_v
+        lda voice_phase,x
+        bne tn_legato
+        ldy tmpA
+        lda chromatic,y
+        sta porta_cur,x
+        jmp tn_start
+tn_legato
+        lda tmpA
+        sta voice_note,x
+        lda voice_phase,x
+        cmp #PH_RELEASE
+        bne tn_leg_done         ; still gated -> just slide
+        lda #PH_ATTACK
+        sta voice_phase,x
+        lda #1
+        sta voice_count,x
+tn_leg_done
         rts
 
 ; ----------------------------------------------------------------------------
@@ -959,14 +1232,14 @@ arp_tick
         rts                     ; ARP off
 at_on
         lda note_idx
-        cmp #$FF
-        bne at_held
-        lda #0                  ; no key -> idle; let the last note release
+        cmp #$FD                ; pitched key held? ($FD = the drum key '1', which
+        bcc at_held             ; must NOT arpeggiate -- it used to wrap the note
+        lda #0                  ; index and play a random pitch); no key -> idle
         sta arp_step
         lda #1
         sta arp_timer
-        lda #$FF
-        sta held_voice
+        lda #$FF                ; release the live gate (the sequencer's own gate
+        sta held_voice          ; is untouched, so a running pattern keeps playing)
         rts
 at_held
         dec arp_timer
@@ -984,7 +1257,7 @@ at_rok
         lda octave_base,y
         clc
         adc note_idx
-        sta tmpA
+        sta tmp2
         lda arp_mode            ; interval = arp_modes[mode*4 + step]
         asl
         asl
@@ -993,8 +1266,9 @@ at_rok
         tay
         lda arp_modes,y
         clc
-        adc tmpA                ; note = base + interval
+        adc tmp2                ; note = base + interval
         jsr trigger_note
+        stx held_voice
         lda arp_step            ; advance pattern position 0..3
         clc
         adc #1
@@ -1074,12 +1348,19 @@ dk_up
 dk_done
         rts
 
-; auto drum-machine: when DRUMBEAT>0, fire the drum every (16-DRUMBEAT) tempo
-; beats (tempo beat = the sequencer step interval). Free-running (no need to
-; start the sequencer); needs DRUM>0 for the hit to sound.
+; auto drum-machine: when RHYTHM>0, fire the drum every (16-RHYTHM) tempo
+; beats (tempo beat = the sequencer step interval). While a pattern plays it
+; counts the sequencer's own steps (locked to the pattern, restarts on START);
+; otherwise it free-runs on the tempo. Needs DRUM>0 for the hit to sound.
 drum_beat_tick
         lda drum_beat
         beq dbt_done            ; off
+        lda seq_play            ; pattern running -> count the SEQUENCER's steps, so
+        beq dbt_free            ; the rhythm locks to the pattern instead of drifting
+        lda seq_stepped         ; against it (it used to free-run on its own timer)
+        beq dbt_done
+        bne dbt_beat
+dbt_free
         dec dbeat_timer
         bne dbt_done
         lda #16                 ; reload one tempo beat = (16-tempo)*2 + 2 frames
@@ -1089,6 +1370,7 @@ drum_beat_tick
         clc
         adc #2
         sta dbeat_timer
+dbt_beat
         dec dbeat_cnt
         bne dbt_done
         lda #16                 ; reload spacing = 16 - DRUMBEAT (min 1) and fire
@@ -1100,10 +1382,12 @@ dbt_sok
         sta dbeat_cnt
         jsr drum_hit
 dbt_done
+        lda #0
+        sta seq_stepped         ; consumed (set again by the next seq step)
         rts
 
 ; ----------------------------------------------------------------------------
-;  Presets: 4 slots of the 17 sound params (everything except PRESET itself).
+;  Presets: 4 slots of the 18 sound params (everything except PRESET itself).
 ;  Selecting a slot with the PRESET knob LOADS it live; pressing FIRE while the
 ;  PRESET param is selected SAVES the current sound into the slot. The bank is
 ;  seeded from preset_factory at boot. param_lo/param_hi give each param's
@@ -1197,7 +1481,7 @@ pl_skip
 ; index order EXCEPT PRESET, which the save/load loop skips):
 ;   wave vol oct clk lfor lfod atk dec sus rel arp arpm det hpf glide tempo drum rhythm
 preset_factory
-        .byte 1,10,2,0,8,0, 0,2,8,3,0,0, 0,0,0,8,0,0        ; 0 INIT
+        .byte 0,10,2,0,8,0, 0,2,8,3,0,0, 0,0,0,8,0,0        ; 0 INIT (== boot defaults)
         .byte 1,12,2,0,4,5, 6,4,14,8,0,0, 6,0,0,8,0,0       ; 1 PAD
         .byte 0,13,3,0,9,8, 0,2,10,3,0,0, 0,4,6,8,0,0       ; 2 LEAD (glide+HP)
         .byte 0,12,2,0,8,0, 0,0,8,2,9,0, 8,0,0,10,0,0       ; 3 ARP
@@ -1209,22 +1493,8 @@ update_sound
         lda volume
 us_susok
         sta sus_clamp
-        ; per-voice detune offsets: dvoff = voice * (detune>>2)
-        lda detune
-        lsr
-        lsr
-        sta detune_amt
-        lda #0
-        sta dvoff
-        lda detune_amt
-        sta dvoff+1
-        asl
-        sta dvoff+2
-        clc
-        adc detune_amt
-        sta dvoff+3
-        ; portamento step gate: advance the glide one AUDF step every
-        ; porta_rate frames (off -> emit snaps to target)
+        ; portamento step gate: advance the glide one step every porta_rate
+        ; frames (off -> emit snaps to target)
         lda #0
         sta porta_step
         lda porta_rate
@@ -1241,9 +1511,21 @@ us_voice
         bne us_active_voice
         jmp us_output           ; idle voice -> level 0 -> silenced in us_output
 us_active_voice
+        ; GATE: a voice keeps sounding while the live key (held_voice) or the
+        ; sequencer (seq_voice) holds it -- or, in UNISON, holds its pair partner.
         txa
         cmp held_voice
         beq us_tick
+        cmp seq_voice
+        beq us_tick
+        ldy unison
+        beq us_nogate
+        eor #1                  ; partner index (held_voice=$FF never matches)
+        cmp held_voice
+        beq us_tick
+        cmp seq_voice
+        beq us_tick
+us_nogate
         lda sustain_ped         ; OPTION held -> hold this voice, don't release
         bne us_tick
         lda voice_phase,x
@@ -1278,18 +1560,22 @@ us_rel_idle
 us_rel_done
         jmp us_output
 us_attack
-        lda atk_rate
-        clc
-        adc #1
-        sta voice_count,x
-        inc voice_level,x
+        lda atk_rate            ; ATTACK 0 = INSTANT: jump straight to the peak
+        beq us_atk_peak         ; (it used to ramp 1 level/frame = 200ms at VOL 10,
+        sta voice_count,x       ; so nothing could ever sound percussive).
+        inc voice_level,x       ; ATTACK n: one level every n frames
         lda voice_level,x
         cmp volume
         bcc us_atk_done
+us_atk_peak
         lda volume
         sta voice_level,x
         lda #PH_DECAY
         sta voice_phase,x
+        lda dec_rate
+        clc
+        adc #1
+        sta voice_count,x
 us_atk_done
         jmp us_output
 us_decay
@@ -1320,7 +1606,9 @@ us_sustain
 us_output
         lda clock15
         cmp #2
-        beq us_out16            ; 16-bit (joined-pair) path
+        bne us_out8
+        jmp us_out16            ; 16-bit (joined-pair) path
+us_out8
         ; ---- 8-bit output (4 voices, one channel each) ----
         lda voice_level,x
         bne us_emit8
@@ -1338,25 +1626,101 @@ us_emit8
         beq us_pt_snap          ; off -> snap to target
         lda porta_step
         beq us_pt_use           ; not a glide-step frame -> hold current
-        lda porta_cur,x         ; step porta_cur one AUDF toward target
-        cmp tmpA
-        beq us_pt_use
-        bcs us_pt_dn
-        inc porta_cur,x
+        lda porta_cur,x         ; step toward the target by max(1, distance/8):
+        cmp tmpA                ; big leaps no longer crawl one AUDF unit at a
+        beq us_pt_use           ; time (an octave at the bottom took ~2s even at
+        bcs us_pt_dn            ; GLIDE 1), small ones still glide smoothly
+        lda tmpA                ; cur < target
+        sec
+        sbc porta_cur,x
+        lsr
+        lsr
+        lsr
+        bne us_pt_up1
+        lda #1
+us_pt_up1
+        clc
+        adc porta_cur,x
+        sta porta_cur,x
         jmp us_pt_use
 us_pt_dn
-        dec porta_cur,x
+        sec                     ; cur > target (A = cur)
+        sbc tmpA
+        lsr
+        lsr
+        lsr
+        bne us_pt_dn1
+        lda #1
+us_pt_dn1
+        sta tmp2
+        lda porta_cur,x
+        sec
+        sbc tmp2
+        sta porta_cur,x
         jmp us_pt_use
 us_pt_snap
         lda tmpA
         sta porta_cur,x
 us_pt_use
         lda porta_cur,x
-        clc
-        adc lfo_offset
-        clc
-        adc dvoff,x
         sta vfreq
+        sta dv_audf
+        ; vibrato, scaled to the note: offset * AUDF / 128. A fixed AUDF offset
+        ; was ~1 semitone on low notes but 4+ semitones on high ones (and wrapped
+        ; the byte at the top -> octave jumps); scaling keeps the depth musical
+        ; everywhere, and add_clamp saturates instead of wrapping.
+        lda lfo_offset
+        sta dv_raw
+        ldy #7
+        jsr scale_off
+        jsr add_clamp
+        ; DETUNE: in unison the ODD voice of each pair is pulled flat by
+        ; detune * AUDF / 512 (~0..3% -> a chorus beat), the even voice stays in tune
+        lda unison
+        beq us_nodet
+        txa
+        and #1
+        beq us_nodet
+        lda detune
+        sta dv_raw
+        ldy #9
+        jsr scale_off
+        bne us_det_on           ; offset rounds to 0 (high note / small DETUNE):
+        txa                     ; MUTE the partner. Two channels at the identical
+        asl                     ; pitch can sit out of phase and CANCEL in POKEY's
+        tay                     ; summed output (near-silence) -- a copy adds
+        lda #0                  ; nothing, so drop it
+        sta AUDC1,y
+        jmp us_next
+us_det_on
+        jsr add_clamp
+us_nodet
+        lda wave_idx            ; BUZZ: dodge the silent dividers (table below)
+        cmp #2
+        bne us_buzz_ok
+        lda vfreq
+        lsr
+        lsr
+        lsr
+        tay                     ; Y = AUDF >> 3 (bitmap byte)
+        lda vfreq
+        and #7
+        sta tmp2
+        lda clock15
+        bne us_bz15
+        lda buzz_dead_n,y
+        jmp us_bzchk
+us_bz15
+        lda buzz_dead_15,y
+us_bzchk
+        ldy tmp2
+        and bitmask_tab,y
+        beq us_buzz_ok
+        lda vfreq               ; dead divider -> one step lower in pitch
+        cmp #$FF                ; (never wraps; $FF itself is never dead)
+        beq us_buzz_ok
+        inc vfreq
+us_buzz_ok
         ldy wave_idx
         lda wave_base,y
         ora voice_level,x
@@ -1406,10 +1770,42 @@ us_emit16
         clc
         adc base8
         sta base8               ; base8 = AUDF16 >> 6
-        lda lfo_offset          ; vibrato, scaled to the note
+        lda base8               ; vibrato, scaled to the note: offset * AUDF16/128
+        pha                     ; (same depth per DEPTH step as the 8-bit path)
+        lsr
+        sta base8
+        lda lfo_offset
         jsr add_scaled16        ; (preserves X = voice index)
-        lda dvoff,x             ; detune, scaled to the note
+        pla
+        sta base8
+        lda unison              ; detune (unison partner = odd voice), scaled
+        beq us16_nodet          ; to the note: detune * (AUDF16 >> 9)
+        txa
+        and #1
+        beq us16_nodet
+        lda base8
+        pha
+        lsr
+        lsr
+        lsr
+        sta base8
+        bne us16_det_on         ; scaled step 0 -> identical pitch -> mute the
+        pla                     ; partner pair (phase cancellation, see 8-bit)
+        sta base8
+        txa
+        asl
+        asl
+        tay
+        lda #0
+        sta AUDC1,y
+        sta AUDC1+2,y
+        jmp us_next
+us16_det_on
+        lda detune
         jsr add_scaled16
+        pla
+        sta base8
+us16_nodet
         ldy wave_idx            ; AUDC for the audible (high) channel
         lda wave_base,y
         ora voice_level,x
@@ -1442,6 +1838,10 @@ us_loopdone
         cpx #2                  ; not available in 16-bit (channel 3 is paired)
         beq us_nohp
         ora #$04                ; AUDCTL bit2: high-pass ch1 via ch3
+        ldy drum_dec            ; DRUM off -> ch4 is free: also high-pass ch2 via
+        bne us_hp1              ; ch4 (bit1), so voices 0 AND 1 are both filtered
+        ora #$02                ; (the allocator limits notes to them: alim)
+us_hp1
         sta AUDCTL
         lda #16                 ; AUDF3 = (16 - HPF) * 4  (cutoff clock)
         sec
@@ -1449,8 +1849,14 @@ us_loopdone
         asl
         asl
         sta AUDF1+4             ; channel 3 frequency = cutoff
-        lda #$A0                ; pure tone, volume 0 -> runs as clock, silent
-        sta AUDC1+4             ; channel 3 control
+        ldy #$A0                ; pure tone, volume 0 -> runs as clock, silent
+        sty AUDC1+4             ; channel 3 control
+        ldy drum_dec
+        bne us_hp_done
+        sta AUDF1+6             ; channel 4 = the same cutoff clock for ch2
+        lda #$A0
+        sta AUDC1+6
+us_hp_done
         rts
 us_nohp
         sta AUDCTL
@@ -1464,10 +1870,10 @@ us_jmp_hi
         .byte >us_attack, >us_decay, >us_sustain, >us_release
 
 wait_vbl
-        lda RTCLOK+2
+        ldx RTCLOK+2            ; spin until the OS VBI ticks the frame counter, so the
 wv_l
-        cmp RTCLOK+2
-        beq wv_l
+        cpx RTCLOK+2           ; frame's drawing starts at the top of the display
+        beq wv_l               ; (tear-free panel updates)
         rts
 
 ; add_scaled16: nlo:nhi += (signed A) * base8, as a signed 16-bit add. Used by the
@@ -1518,54 +1924,133 @@ as_sub
         rts
 
 ; ----------------------------------------------------------------------------
-;  LFO (vibrato): a triangle that ramps a signed pitch offset between
-;  -lfo_max and +lfo_max; rate sets step interval, depth sets amplitude.
-;  No multiply: lfo_level_u counts 0..2*max, offset = level - max.
+;  LFO (vibrato): a phase accumulator. RATE picks the phase increment per frame
+;  (lfo_inc: ~0.2 Hz .. ~10.5 Hz at 50 fps), DEPTH the amplitude. The old
+;  triangle-counter LFO tied the speed to the depth (full depth could not go
+;  faster than ~1.8 Hz, too slow for a vibrato); now they are independent.
+;  lfo_offset = round(tri * depth / 128), tri = -64..+63 -> -8..+8 at DEPTH 15.
 ; ----------------------------------------------------------------------------
 lfo_tick
         lda lfo_depth           ; depth 0 -> LFO fully off, instantly flat
-        bne lt_on               ; (don't let the triangle counter decay slowly,
-        sta lfo_offset          ;  which would leave a residual pitch offset)
-        sta lfo_level_u
+        bne lt_on
+        sta lfo_offset
         rts
 lt_on
-        lsr                     ; amplitude = depth/2 (0..7)
-        sta lfo_max
-        dec lfo_count
-        beq lt_step
-        rts
-lt_step
-        lda #16                 ; reload: rate 0 -> slow (16), 15 -> fast (1)
+        ldy lfo_rate
+        lda lfo_phase
+        clc
+        adc lfo_inc,y
+        sta lfo_phase
+        clc
+        adc #64                 ; q = phase+64 -> phase 0 is the rising zero crossing
+        bpl lt_up               ; q 0..127 -> rising half
+        eor #$FF                ; q 128..255 -> 127..0 (falling half)
+lt_up
         sec
-        sbc lfo_rate
-        sta lfo_count
-        lda lfo_max
-        asl
-        sta lfo_max2            ; 2*max
-        lda lfo_dir
-        bmi lt_down
-        inc lfo_level_u         ; ramp up
-        lda lfo_level_u
-        cmp lfo_max2
-        bcc lt_offset
-        lda lfo_max2            ; hit top -> clamp, reverse
-        sta lfo_level_u
-        lda #$FF
-        sta lfo_dir
-        jmp lt_offset
-lt_down
-        lda lfo_level_u
-        beq lt_rev_up           ; at 0 -> reverse
-        dec lfo_level_u
-        jmp lt_offset
-lt_rev_up
-        lda #1
-        sta lfo_dir
-lt_offset
-        lda lfo_level_u         ; offset = level - max  (signed)
-        sec
-        sbc lfo_max
+        sbc #64                 ; tri = -64..+63
+        php                     ; remember the sign
+        bpl lt_mag
+        eor #$FF
+        clc
+        adc #1
+lt_mag
+        sta dv_audf             ; |tri| * depth / 128 (rounded)
+        lda lfo_depth
+        sta dv_raw
+        ldy #7
+        jsr scale_off
+        plp
+        bpl lt_set
+        eor #$FF
+        clc
+        adc #1
+lt_set
         sta lfo_offset
+        rts
+lfo_inc                         ; phase step per frame for LFO RATE 0..15
+        .byte 1,2,3,4,6,8,10,13,16,20,24,28,33,39,46,54
+
+; scale_off: A = signed round(dv_raw * dv_audf / 2^Y), dv_raw = -15..+15,
+; dv_audf = 0..255, Y = shift (>= 1). Shift-and-add over the 4-bit magnitude.
+; Preserves X. Used to scale vibrato/detune offsets to the note's pitch.
+scale_off
+        lda dv_raw
+        bne so_go
+        rts                     ; 0 -> 0
+so_go
+        bpl so_pos
+        eor #$FF
+        clc
+        adc #1
+so_pos
+        sta sc_mag
+        lda #0
+        sta acclo
+        sta acchi
+        sta sc_bh
+        lda dv_audf
+        sta sc_bl
+so_mul
+        lsr sc_mag
+        bcc so_nadd
+        clc
+        lda acclo
+        adc sc_bl
+        sta acclo
+        lda acchi
+        adc sc_bh
+        sta acchi
+so_nadd
+        asl sc_bl
+        rol sc_bh
+        lda sc_mag
+        bne so_mul
+        clc                     ; rounding: + 2^(Y-1)
+        lda acclo
+        adc so_rnd_lo,y
+        sta acclo
+        lda acchi
+        adc so_rnd_hi,y
+        sta acchi
+so_sh
+        lsr acchi
+        ror acclo
+        dey
+        bne so_sh
+        lda dv_raw
+        bpl so_out
+        lda acclo
+        eor #$FF
+        clc
+        adc #1
+        rts
+so_out
+        lda acclo
+        rts
+
+so_rnd_lo                       ; 2^(Y-1) for Y = 0..9 (only 7 and 9 used)
+        .byte 0,1,2,4,8,16,32,64,128,0
+so_rnd_hi
+        .byte 0,0,0,0,0,0,0,0,0,1
+
+; add_clamp: vfreq += signed A, saturating at 0 / 255 (never wraps). Preserves X.
+add_clamp
+        cmp #0
+        beq ac_done
+        bmi ac_neg
+        clc
+        adc vfreq
+        bcc ac_st
+        lda #$FF                ; overflow -> lowest pitch the byte allows
+        bne ac_st
+ac_neg
+        clc
+        adc vfreq               ; carry set <=> vfreq >= |A| (no borrow)
+        bcs ac_st
+        lda #0                  ; underflow -> highest pitch
+ac_st
+        sta vfreq
+ac_done
         rts
 
 ; ============================================================================
@@ -2001,9 +2486,9 @@ clr_knob_box
         lsr
         lsr
         lsr
-        sec
-        sbc #1
-        sta s0                  ; start byte column
+        sta s0                  ; start byte column = the ring's own column. (It
+                                ; used to start one column further left, wiping the
+                                ; last letter of 9-char labels: "LFO DEPT", "HP FILTE")
         lda kcy
         sec
         sbc #7
@@ -2163,8 +2648,8 @@ update_display
         lda #0
         sta bc_inv
         sta bc_mode
-        ; page ranges: 0 = 0..11 (osc/env/fx), 1 = 12..15 + sequencer grid,
-        ; 2 = 16..NPARAM-1 (filter etc.)
+        ; page ranges: 0 = 0..11 (VOICE), 1 = 12..15 (FX/PATCH),
+        ; 2 = 16..NPARAM-1 (SEQUENCER: TEMPO/DRUM/RHYTHM + step grid)
         lda cur_param
         cmp #PER_PAGE
         bcc ud_pg0
@@ -2178,7 +2663,7 @@ update_display
         sta page
         jmp ud_pgset
 ud_pg1
-        lda #PER_PAGE           ; page 1 (sequencer)
+        lda #PER_PAGE           ; page 1 (FX/PATCH)
         sta pg_base
         lda #PG2BASE
         sta pg_end
@@ -2429,7 +2914,23 @@ dm_loop
         stx s_kc
         lda voice_level,x
         cmp prev_vmeter,x
-        beq dm_next
+        bne dm_go               ; (C from this cmp survives bne/jmp)
+        jmp dm_next
+dm_go
+        ; BALLISTICS: move the bar at most ONE level per frame toward the voice.
+        ; Drawing is per-pixel, so a full jump (instant ATTACK 0 -> 12 levels =
+        ; 36px x 5 rows, twice in unison) blew the frame budget and slipped the
+        ; sequencer/arp clocks by a frame. One level/frame bounds the cost.
+        bcc dm_fall
+        lda prev_vmeter,x       ; rising -> old + 1
+        clc
+        adc #1
+        jmp dm_lim
+dm_fall
+        lda prev_vmeter,x       ; falling -> old - 1
+        sec
+        sbc #1
+dm_lim
         ldy prev_vmeter,x       ; old level
         sty tmp2
         sta prev_vmeter,x       ; store new
@@ -2477,7 +2978,9 @@ dm_next
         ldx s_kc
         inx
         cpx #4
-        bne dm_loop
+        beq dm_end
+        jmp dm_loop
+dm_end
         lda #0
         sta pmode
         rts
@@ -2717,6 +3220,11 @@ hint_update
         lda #2
         jmp hu_have
 hu_n1
+        jsr seq_is_stepentry    ; step entry (armed + stopped) -> editing keys
+        bne hu_nse
+        lda #3
+        jmp hu_have
+hu_nse
         lda page
         cmp #2                  ; sequencer page (now the last page)?
         bne hu_n2
@@ -2846,6 +3354,14 @@ draw_note
         lda #0
         sta bc_scan
         lda note_idx
+        cmp #$FD                ; the drum key '1' -> "DRM" (it has no pitch; the
+        bne dn_notdrum          ; octave math below turned $FD into a bogus name)
+        lda #<txt_drm
+        sta srcptr
+        lda #>txt_drm
+        sta srcptr+1
+        jmp print_strz
+dn_notdrum
         cmp #$FF
         bne dn_play
         lda #$00                ; blank 3 cells
@@ -2970,8 +3486,8 @@ ki_clr2
         bne ki_clr
         ; draw bar at active key (if any)
         lda note_idx
-        cmp #$FF
-        beq ki_done
+        cmp #NUMKEYS            ; only the 17 piano keys have a bar ($FD = drum key
+        bcs ki_done             ; used to index past key_xind_* -> stray pixels)
         tax
         lda key_xind_lo,x
         sec
@@ -3164,47 +3680,20 @@ mul6
 ; ============================================================================
 ;  TABLES
 ; ============================================================================
-; chromatic AUDF divisors, PAL 8-bit, C2..E7 (index 0 = C2)
-chromatic
-        .byte $78,$71,$6B,$65,$5F,$5A,$55,$50,$4B,$47,$43,$3F
-        .byte $3C,$38,$35,$32,$2F,$2C,$2A,$27,$25,$23,$21,$1F
-        .byte $1D,$1C,$1A,$18,$17,$16,$14,$13,$12,$11,$10,$0F
-        .byte $0E,$0D,$0C,$0C,$0B,$0A,$0A,$09,$09,$08,$07,$07
-        .byte $07,$06,$06,$05,$05,$05,$04,$04,$04,$03,$03,$03
-        .byte $03,$03,$02,$02,$02
 octave_base
         .byte 0,12,24,36,48
 wave_base
         .byte $A0,$E0,$C0,$80
-wave_names
-        .byte "SQUARE","PURE  ","BUZZ  ","NOISE "
 clock_names
         .byte "NORMAL","15 KHZ","16-BIT"
 note_names
         .byte "C C#D D#E F F#G G#A A#B "
 
-; 16-bit chromatic dividers, PAL 1.79 MHz clock, C2..E7 (index 0 = C2)
-; POKEY's joined-pair fast-clock period is (n+1)+6 = n+7 master cycles
-; (6-cycle chain-setup overhead), so n = round(master / (2*f) - 7).
-chrom16_lo
-        .byte $EE,$F5,$27,$81,$01,$A5,$6B,$51,$55,$76,$B2,$07
-        .byte $74,$F7,$90,$3D,$FD,$CF,$B2,$A5,$A7,$B8,$D5,$00
-        .byte $36,$78,$C5,$1B,$7B,$E4,$56,$CF,$50,$D8,$67,$FC
-        .byte $98,$39,$DF,$8A,$3A,$EF,$A7,$64,$25,$E9,$B0,$7B
-        .byte $48,$19,$EC,$C2,$9A,$74,$50,$2F,$0F,$F1,$D5,$BA
-        .byte $A1,$89,$72,$5D,$49
-chrom16_hi
-        .byte $34,$31,$2F,$2C,$2A,$27,$25,$23,$21,$1F,$1D,$1C
-        .byte $1A,$18,$17,$16,$14,$13,$12,$11,$10,$0F,$0E,$0E
-        .byte $0D,$0C,$0B,$0B,$0A,$09,$09,$08,$08,$07,$07,$06
-        .byte $06,$06,$05,$05,$05,$04,$04,$04,$04,$03,$03,$03
-        .byte $03,$03,$02,$02,$02,$02,$02,$02,$02,$01,$01,$01
-        .byte $01,$01,$01,$01,$01
 
 key_scan
         .byte $2F,$1E,$2E,$1A,$2A,$28,$1D,$2D,$1B,$2B,$33,$0B,$0D,$30,$08,$32,$0A
 
-; apply_adjust parameter table (cur_param 0..7)
+; apply_adjust parameter table (one entry per param, index = cur_param)
 ; NB: param_lo/hi MUST have one entry per param (0..NPARAM-1). They previously
 ; omitted TEMPO (index 12) -> apply_adjust read past the table when adjusting
 ; TEMPO via the joystick (wrote stray RAM). Now includes TEMPO + ARPMODE.
@@ -3228,15 +3717,10 @@ param_maxp1
         .byte 4,16,5,3,16,16, 16,16,16,16,16,4, 16,16,16,4, 16,16,16
 
 ; ----- parameter descriptor tables (NPARAM entries) -------------------------
-;        0 WAVE  1 VOL  2 OCT  3 ATK  4 DEC | 5 SUS  6 REL  7 CLK  8 LFOR 9 LFOD
-;        left column (0-4)                  | right column (5-9)
-; INDEX ORDER == VISUAL ORDER so UP/DOWN steps through the panel as drawn:
-;   left column top->bottom (0-5), then right column top->bottom (6-10).
-;        0 WAVE 1 VOL 2 OCT 3 ATK 4 DEC 5 DET | 6 SUS 7 REL 8 CLK 9 LFOR 10 LFOD
-;  left column 0-5             | right column 6-11 (incl ARP=11)
-; Page 0 = indices 0-11 (osc/env/fx).  Page 2 = indices 12+ (layout positions
-; reuse the page-0 grid, so all tables index by absolute param).
-;        page 2: 12 TEMPO (r0 left) 13 ARPMODE (r0 right) 14 PORTA (r1 left) 15 DRUM (r1 right)
+; INDEX ORDER == VISUAL ORDER so UP/DOWN steps through the panel as drawn
+; (left column top->bottom, then right column). Layout: see param_lo above.
+; Pages 1 and 2 reuse the page-0 grid positions, so every table is indexed by
+; the absolute param number.
 p_kind
         .byte K_WAVE,K_KNOB,K_OCT,K_CLK,K_KNOB,K_KNOB     ; 0 WAVE 1 VOL 2 OCT 3 CLK 4 LFOR 5 LFOD
         .byte K_KNOB,K_KNOB,K_KNOB,K_KNOB,K_KNOB,K_KNOB   ; 6 ATK 7 DEC 8 SUS 9 REL 10 ARP 11 ARPM
@@ -3292,13 +3776,20 @@ p_inert16
         .byte 0,0,0,0,0,0
         .byte 0,1,1,0, 0,1,1
 ; shortcut key -> param jump (read_navkeys). Letter is a FREE key (not piano)
-; underlined in the label; KBCODEs are the bridge/hardware values. Shift+letter
-; entries have bit7 ($80) set (Shift sets KBCODE bit7).
+; underlined in the label. These are BASE KBCODEs (modifier bits masked off):
+; read_navkeys masks KBCODE to #$3F before matching, and uses the parallel
+; shortcut_sh flag to tell a plain letter from its Shift twin (some share a base
+; code, e.g. L and ^L both $00). The Shift entries used to carry bit7 ($80); the
+; modifier is now handled by shortcut_sh, so the matrix is hardware-agnostic.
 shortcut_kc
         .byte $10,$12,$00,$05,$3A,$3E,$3F,$23,$39,$3D
 ;             V   C   L   K   D   S   A   N   H   G              (plain)
-        .byte $AE,$88,$80,$A8,$BF,$8A,$AD,$BA,$B9
-;             ^W  ^O  ^L  ^R  ^A  ^P  ^T  ^D  ^H                (shift)
+        .byte $2E,$08,$00,$28,$3F,$0A,$2D,$3A,$39
+;             ^W  ^O  ^L  ^R  ^A  ^P  ^T  ^D  ^H                (shift, base codes)
+; 1 = this shortcut requires Shift (parallel to shortcut_kc / shortcut_param)
+shortcut_sh
+        .byte 0,0,0,0,0,0,0,0,0,0
+        .byte 1,1,1,1,1,1,1,1,1
 shortcut_param
         .byte 1,  3,  4,  6,  7,  8,  10, 12, 13, 14
 ;             VOL CLK LFR ATK DEC SUS ARP DET HPF GLI
@@ -3397,6 +3888,7 @@ txt_sus    .byte "SUSTAIN",$FF
 txt_rel    .byte "RELEASE",$FF
 txt_clk    .byte "CLOCK",$FF
 txt_note   .byte "NOTE",$FF
+txt_drm    .byte "DRM",$FF
 txt_norm   .byte "NORM",$FF
 txt_15k    .byte "15K",$FF
 txt_lfor   .byte "LFO RATE",$FF
@@ -3419,9 +3911,10 @@ txt_blk3   .byte "      ",$FF      ; 6 spaces -> clears the "RECORD" badge
 hint_d0    .byte "TAB=NEXT PAGE   OPTION=HOLD",$FF   ; default (27 chars)
 hint_d1    .byte "START=PLAY   SELECT=RECORD",$FF    ; sequencer page (26 chars)
 hint_d2    .byte "RETURN=SAVE PRESET",$FF            ; PRESET selected (18 chars)
-hint_lo    .byte <hint_d0,<hint_d1,<hint_d2
-hint_hi    .byte >hint_d0,>hint_d1,>hint_d2
-hint_col   .byte 6,7,11                        ; centre col per hint = (40-len)/2
+hint_d3    .byte "SPACE=REST   BACKSPACE=UNDO",$FF   ; step entry (27 chars)
+hint_lo    .byte <hint_d0,<hint_d1,<hint_d2,<hint_d3
+hint_hi    .byte >hint_d0,>hint_d1,>hint_d2,>hint_d3
+hint_col   .byte 6,7,11,6                      ; centre col per hint = (40-len)/2
 
 ; PRESET slot names (5 cells, space-padded so they overwrite cleanly) + SAVED flash
 txt_saved  .byte "SAVED",$FF
@@ -3431,5 +3924,45 @@ pn_lead    .byte "LEAD ",$FF
 pn_arp     .byte "ARP  ",$FF
 preset_name_lo .byte <pn_init,<pn_pad,<pn_lead,<pn_arp
 preset_name_hi .byte >pn_init,>pn_pad,>pn_lead,>pn_arp
+
+; ----- pitch tables (placed after the display list: the code/data block
+;       below $3C00 is nearly full; $3E4D-$3FFF is free) -----------------
+; chromatic AUDF divisors, PAL 8-bit, C2..E7 (index 0 = C2)
+chromatic
+        .byte $78,$71,$6B,$65,$5F,$5A,$55,$50,$4B,$47,$43,$3F
+        .byte $3C,$38,$35,$32,$2F,$2C,$2A,$27,$25,$23,$21,$1F
+        .byte $1D,$1C,$1A,$18,$17,$16,$14,$13,$12,$11,$10,$0F
+        .byte $0E,$0D,$0C,$0C,$0B,$0A,$0A,$09,$09,$08,$07,$07
+        .byte $07,$06,$06,$05,$05,$05,$04,$04,$04,$03,$03,$03
+        .byte $03,$03,$02,$02,$02
+
+; 16-bit chromatic dividers, PAL 1.79 MHz clock, C2..E7 (index 0 = C2)
+; POKEY's joined-pair fast-clock period is (n+1)+6 = n+7 master cycles
+; (6-cycle chain-setup overhead), so n = round(master / (2*f) - 7).
+chrom16_lo
+        .byte $EE,$F5,$27,$81,$01,$A5,$6B,$51,$55,$76,$B2,$07
+        .byte $74,$F7,$90,$3D,$FD,$CF,$B2,$A5,$A7,$B8,$D5,$00
+        .byte $36,$78,$C5,$1B,$7B,$E4,$56,$CF,$50,$D8,$67,$FC
+        .byte $98,$39,$DF,$8A,$3A,$EF,$A7,$64,$25,$E9,$B0,$7B
+        .byte $48,$19,$EC,$C2,$9A,$74,$50,$2F,$0F,$F1,$D5,$BA
+        .byte $A1,$89,$72,$5D,$49
+chrom16_hi
+        .byte $34,$31,$2F,$2C,$2A,$27,$25,$23,$21,$1F,$1D,$1C
+        .byte $1A,$18,$17,$16,$14,$13,$12,$11,$10,$0F,$0E,$0E
+        .byte $0D,$0C,$0B,$0B,$0A,$09,$09,$08,$08,$07,$07,$06
+        .byte $06,$06,$05,$05,$05,$04,$04,$04,$04,$03,$03,$03
+        .byte $03,$03,$02,$02,$02,$02,$02,$02,$02,$01,$01,$01
+        .byte $01,$01,$01,$01,$01
+
+; BUZZ (4-bit poly, period 15 clocks) goes SILENT when the channel period is a
+; multiple of 15 CPU clocks: every tick samples the same poly bit. NORMAL ticks
+; every 28 clocks -> silent iff (AUDF+1)%15==0 (AUDF 14/29/44 -- incl. the Q-key C at the default octave);
+; 15 KHZ ticks every 114 -> silent iff (AUDF+1)%5==0. One bit per AUDF value.
+buzz_dead_n
+        .byte $00,$02,$00,$04,$00,$08,$00,$10,$00,$20,$00,$40,$00,$80,$01,$00
+        .byte $02,$00,$04,$00,$08,$00,$10,$00,$20,$00,$40,$00,$80,$01,$00,$02
+buzz_dead_15
+        .byte $08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08
+        .byte $42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42,$10,$84,$21,$08,$42
 
         run main

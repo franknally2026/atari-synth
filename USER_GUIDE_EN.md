@@ -50,16 +50,16 @@ piano keyboard drawn along the bottom. That's it — you're ready to play.
   controls. One control at a time is **highlighted** (its label drawn in inverse
   video); that's the one the joystick (or arrow keys) will change.
 - **The note name (top-right):** shows the note you're currently playing, e.g.
-  `C 4`.
+  `C 4` (or `DRM` when you hit the drum key).
 - **VU meters:** little bars that light up to show each of the four voices
   playing.
 - **A hint line** just above the keyboard shows the handy keys for what you're
-  doing (e.g. `TAB=NEXT PAGE  OPTION=HOLD`).
+  doing (e.g. `TAB=NEXT PAGE   OPTION=HOLD`).
 - **The piano keyboard (bottom):** the key you press lights up.
 
 The panel has **three pages**, grouped by what they do. You can flip pages with
-**Tab**, or just keep scrolling the selection up/down past the end of a page and
-it moves to the next page automatically.
+**Tab** (**Shift+Tab** goes back a page), or just keep scrolling the selection
+up/down past the end of a page and it moves to the next page automatically.
 
 - **Page 1 — Voice:** the instrument itself — waveform, volume, octave, clock,
   LFO (vibrato), the envelope (attack/decay/sustain/release), and both
@@ -110,11 +110,11 @@ live. Try it now: select **VOLUME** and push Left/Right — the note gets quiete
 and louder.
 
 **No joystick? Use the keyboard.** The **arrow keys mirror the joystick**
-(Up/Down select, Left/Right adjust). **Tab** flips to the next page. And every
-control has a one-key shortcut — its **underlined letter** jumps straight to it
-(e.g. `V` → VOLUME, `D` → DECAY, `G` → GLIDE). A few use **Shift+letter** (their
-letter is drawn inverse instead of underlined), e.g. `Shift+W` → WAVEFORM,
-`Shift+T` → TEMPO.
+(Up/Down select, Left/Right adjust). **Tab** flips to the next page and
+**Shift+Tab** to the previous one. And every control has a one-key shortcut — its
+**underlined letter** jumps straight to it (e.g. `V` → VOLUME, `D` → DECAY,
+`G` → GLIDE). A few use **Shift+letter** (their letter is drawn inverse as well
+as underlined), e.g. `Shift+W` → WAVEFORM, `Shift+T` → TEMPO.
 
 > Throughout this guide, "**select X**" means *move the highlight to X* (joystick
 > Up/Down, the arrow keys, or its letter shortcut), and "**turn X up/down**" means
@@ -135,7 +135,8 @@ level it holds while you hold the key), **RELEASE** (how fast it fades out after
 you let go).
 
 **Make an organ (instant on, holds, quick off):**
-1. Select **ATTACK**, turn it to **0**.
+1. Select **ATTACK**, turn it to **0** (0 = instant: the note starts at full
+   volume).
 2. Select **SUSTAIN**, turn it **up high** (12–15).
 3. Select **RELEASE**, turn it to **2–3**.
 4. Hold a key — it's loud immediately, stays steady, and stops quickly when you
@@ -160,17 +161,24 @@ The **LFO** wobbles the pitch up and down for vibrato.
 3. Turn **LFO DEPTH** back to **0** to switch vibrato off.
 
 Small depth + medium rate = a gentle shimmer. Big depth + slow rate = a deep,
-slow bend.
+slow bend. RATE and DEPTH are independent — even a deep vibrato can be fast
+(RATE goes from a slow ~0.2 Hz sweep up to ~10 Hz). The depth is matched to each
+note's pitch, so the vibrato sounds about the same across the whole keyboard.
 
 ### 5.3 Make it fat (detune)
 
-**DETUNE** spreads the four voices slightly apart so they beat against each other
-for a thick, chorused sound.
+**DETUNE** turns on **unison**: every note you play sounds on *two* voices, the
+second pulled slightly flat, so they beat against each other for a thick,
+chorused sound.
 
-1. Select **DETUNE**, turn it up to **8–12**.
-2. Tap several notes in quick succession (so more than one voice is ringing) —
-   hear the shimmer/beating. Lower notes give a nice slow chorus.
-3. Turn DETUNE to **0** for perfectly clean tuning.
+1. Select **DETUNE** (page 2 — shortcut `N`), turn it up to **4–10**.
+2. Play a single note — hear the shimmer/beating. Higher DETUNE = faster beating;
+   lower notes give a nice slow chorus.
+3. Turn DETUNE to **0** for a single, perfectly clean voice per note.
+
+(Trade-off: since each note uses two voices, you can only have **half as many
+notes** ringing at once — 2 instead of 4, or 1 with the drum on. It works with
+GLIDE, the arpeggiator, the sequencer and 16-BIT mode too.)
 
 ### 5.4 Get in tune (16-bit mode)
 
@@ -180,8 +188,10 @@ little out of tune. For accurate, in-tune pitch across the whole keyboard:
 1. Select **CLOCK**.
 2. Turn it to **16-BIT**.
 
-Now the keyboard is tuned to concert pitch and stays in tune up high. (Trade-off:
-16-bit mode plays **two notes at once** instead of four.) Turn CLOCK back to
+Now the keyboard is tuned to concert pitch and stays in tune up high. Trade-offs:
+16-bit mode plays **two notes at once** instead of four, and **HP FILTER, GLIDE,
+DRUM and RHYTHM don't work** in it — their labels are drawn **struck through**
+while CLOCK is 16-BIT. (LFO and DETUNE still work.) Turn CLOCK back to
 **NORMAL** for the brighter, 4-voice default.
 
 ### 5.5 A gliding lead (portamento)
@@ -190,9 +200,13 @@ Now the keyboard is tuned to concert pitch and stays in tune up high. (Trade-off
 
 1. Select **GLIDE** (on page 2, the FX / Patch page — Tab once, or `G`).
 2. Turn it up to **6–10**.
-3. Play a note, then another — the pitch glides between them. (With glide on, the
-   synth plays one note at a time, like a classic mono lead.)
+3. Play a note, then another — the pitch glides between them. Big jumps glide
+   quickly, small ones smoothly, and the second note doesn't re-attack (legato).
+   (With glide on, the synth plays one note at a time, like a classic mono lead.)
 4. Turn GLIDE to **0** for normal, instant notes.
+
+(GLIDE works in NORMAL and 15 kHz modes; in 16-BIT it's struck through and does
+nothing.)
 
 ### 5.6 Arpeggios
 
@@ -202,7 +216,8 @@ Hold one key and let the synth play a repeating chord pattern.
 2. **Hold** a key — you'll hear a 4-note arpeggio built from that note. Higher
    ARPEGGIO = faster.
 3. Select **ARP MODE** (right next to it on page 1 — `Shift+A`) and try the
-   patterns: **UP**, **DOWN**, **MINOR**, **OCT** (octave bounce).
+   patterns. The knob shows a number: **0** = up, **1** = down, **2** = minor,
+   **3** = octave bounce.
 4. Turn ARPEGGIO to **0** to play normally again.
 
 ### 5.7 Brighten up (high-pass filter)
@@ -213,7 +228,9 @@ The **HP FILTER** removes low frequencies to thin out and brighten the sound.
 2. Turn it up — the sound gets progressively thinner and brighter.
 3. Turn it to **0** to switch the filter off.
 
-(The filter affects the main voice; it works in NORMAL and 15 kHz modes.)
+(The filter works in NORMAL and 15 kHz modes, not in 16-BIT. While it's on, the
+synth plays **two notes at once** — both filtered — because it uses two channels
+as the filter's clock; with the drum also on it plays one note at a time.)
 
 ### 5.8 Add drums
 
@@ -221,14 +238,17 @@ There's a drum voice. First **enable it**, then trigger it.
 
 1. Select **DRUM** (page 3, the Sequencer page — `Shift+D`), turn it up to **8**.
    This switches the drum on and sets how long each hit rings. (On its own,
-   nothing happens yet — you need to *trigger* it.)
+   nothing happens yet — you need to *trigger* it.) While DRUM is on, the drum
+   keeps one channel for itself, so melody notes get three voices instead of four.
 2. **Tap the `1` key** — you get a drum hit each time. With DRUM turned up the
    hits ring longer; turned low they're tight and short.
 
 **Want an automatic beat?**
 3. Select **RHYTHM** (also on page 3 — `Shift+H`) and turn it up. Now the drum
    pulses on its own, in time with the **TEMPO** control. Higher RHYTHM = more
-   frequent hits. Turn RHYTHM to **0** to stop the auto-beat.
+   frequent hits. Turn RHYTHM to **0** to stop the auto-beat. While a sequencer
+   pattern is playing, RHYTHM counts the pattern's steps, so the beat stays
+   locked to your loop and restarts with it when you press START.
 
 > If you turn DRUM (or RHYTHM) up and hear nothing: remember **DRUM must be
 > above 0** to enable the drum at all, and you still need a trigger — tap `1`, or
@@ -252,30 +272,42 @@ tie, **`·`** rest, with a **↓** marking the step that's playing.
 4. Press **START** to stop playback (and again to start it). Adjust **TEMPO** to
    taste.
 
-Playing more notes while recording **overdubs** (adds to) the pattern, so you can
-build it up in layers.
+While you stay armed the loop keeps going round, and playing on later passes
+**overdubs** the pattern, so you can build it up in layers: a newly struck note
+replaces whatever was on that step, while holding a note only fills empty steps.
+Once you press SELECT to stop, the take is finished — **pressing SELECT again
+starts a brand-new recording and clears the pattern**, so do all your layering
+in one go.
+
+You can hold a live note over the playing loop, too — the pattern doesn't cut it
+off, and your playing doesn't silence the pattern.
 
 **Precise way — one step at a time (step entry):**
 1. Press **SELECT** to arm recording, then press **START** to *stop the clock*.
 2. Now each key you press fills **one step** and moves to the next. Build the
-   melody note by note.
+   melody note by note. Press **Space** for a rest (an empty step) and
+   **Backspace** to delete the last step (the hint line shows
+   `SPACE=REST   BACKSPACE=UNDO`).
 3. Press **START** to play your pattern back.
 
 ### 5.10 Add a drum lane to your pattern
 
-Once you've recorded a melody, lay drums into the same pattern:
+Lay drums into the same pattern as your melody — in the **same recording
+session** (pressing SELECT again would clear the pattern):
 
-1. With the sequencer recording (real-time, from 5.9), make sure **DRUM** is
-   turned up (it's right there on the Sequencer page).
-2. **Tap the `1` key on the beats you want a drum.** Those become drum hits in
-   the pattern.
-3. Stop recording (**SELECT**). Play it back (**START**) — melody and drums play
+1. Turn **DRUM** up first (it's right there on the Sequencer page).
+2. Press **SELECT** and play your melody on the first pass.
+3. **Stay armed** and, on the next pass, **tap the `1` key on the beats you want
+   a drum.** Those become drum hits in the pattern. Each step holds one thing,
+   so tap the drums on the *empty* steps between notes — a drum on a note's step
+   replaces that note.
+4. Stop recording (**SELECT**). Play it back (**START**) — melody and drums play
    together from the one loop.
 
 ### 5.11 Save and recall your sounds (presets)
 
 There are **4 preset slots**, pre-loaded with starter sounds (INIT, PAD, LEAD,
-ARP).
+ARP). The sound you hear at power-on is slot 0, INIT.
 
 **Load a preset:**
 1. Select **PRESET** (page 2, the FX / Patch page — `Shift+P`).
@@ -301,11 +333,12 @@ Now you can switch away and come back to it any time by selecting that slot.
 
 **Keyboard — navigate (works without a joystick)**
 - Arrow keys — Up/Down select a control, Left/Right adjust it (mirror the joystick)
-- **Tab** — jump to the next page
+- **Tab** / **Shift+Tab** — jump to the next / previous page
 - **Return** — save to the selected preset slot (when PRESET is selected)
+- **Space** / **Backspace** — in step entry: enter a rest / delete the last step
 - A control's **underlined letter** jumps straight to it (Shift+letter for the
-  inverse-marked ones), e.g. `V`→VOLUME, `C`→CLOCK, `A`→ARPEGGIO, `H`→HP FILTER,
-  `Shift+W`→WAVEFORM, `Shift+T`→TEMPO
+  ones whose letter is also drawn inverse), e.g. `V`→VOLUME, `C`→CLOCK,
+  `A`→ARPEGGIO, `H`→HP FILTER, `Shift+W`→WAVEFORM, `Shift+T`→TEMPO
 
 **Joystick (port 1)**
 - Up / Down — select a control (the highlight moves; pages flip automatically)
@@ -340,6 +373,19 @@ or hold **OPTION** (sustain pedal) and tap them — they'll ring together.
 That's the default NORMAL clock (it plays in a high register and high notes are
 coarsely tuned). Set **CLOCK** to **16-BIT** for accurate, in-tune pitch.
 
+**Some controls are crossed out.**
+You're in 16-BIT mode: HP FILTER, GLIDE, DRUM and RHYTHM don't work there. Set
+CLOCK back to NORMAL or 15 KHZ to use them.
+
+**Fewer notes ring at once than I expected.**
+DETUNE (unison) uses two voices per note, DRUM keeps one channel for itself, HP
+FILTER uses two channels as its clock, and 16-BIT pairs up channels. Each of
+these lowers how many notes can sound together.
+
+**I pressed SELECT again and my pattern was gone.**
+Arming SELECT always clears the pattern and starts a new take. To layer more
+notes or drums, keep playing while you're still armed (see 5.9 / 5.10).
+
 **My melody plays but a held note keeps re-triggering / clicking in the loop.**
 Hold the note longer while recording — held notes are stored as one strike plus
 "ties" so they sustain smoothly. Very short rests between notes can sound choppy;
@@ -355,7 +401,7 @@ Octave only affects the *next* note you play; notes already ringing keep their
 pitch.
 
 **The sequencer won't record drums.**
-Make sure **DRUM > 0** first, then tap `1` while recording.
+Make sure **DRUM > 0** first, then tap `1` while recording. (Not in 16-BIT mode.)
 
 ---
 
@@ -364,12 +410,13 @@ Make sure **DRUM > 0** first, then tap `1` while recording.
 - **Play while you tweak.** Hold a note (or use OPTION) and adjust a knob to hear
   what it does in real time.
 - **Start from a preset.** Load a slot you like (5.11), then tweak from there.
-- **For a clean lead:** 16-BIT clock + a little LFO DEPTH; add HP FILTER to
-  brighten, or GLIDE for slides.
+- **For a clean lead:** 16-BIT clock + a little LFO DEPTH for accurate pitch. For
+  a brighter or sliding lead, stay on the NORMAL clock and add HP FILTER or
+  GLIDE (neither works in 16-BIT).
 - **For a pad:** slow ATTACK and RELEASE, high SUSTAIN, a touch of DETUNE, held
   with OPTION.
-- **Build a groove:** record a short melody (5.9), overdub a drum lane (5.10),
-  set the TEMPO, and let it loop while you play over the top.
+- **Build a groove:** record a short melody (5.9) and, still armed, overdub a
+  drum lane (5.10); set the TEMPO, and let it loop while you play over the top.
 - **Lost the sound you had?** If you saved it to a preset (5.11), just reselect
   that slot.
 

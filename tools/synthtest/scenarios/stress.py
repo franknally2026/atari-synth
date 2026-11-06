@@ -23,7 +23,7 @@ def note_range_extremes(s, rep):
     rep.section("stress: note-range extremes + chromatic clamp")
     s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
     s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.poke(GLIDE, 0)
-    s.poke(0x0665, 0); s.poke(0x0668, 0)   # zero LFO counter+offset (clean AUDF)
+    s.poke(0x0665, 0); s.poke(0x0668, 0)   # zero LFO phase+offset (clean AUDF)
     chrom = notes.chromatic()
     # octave_base = [0,12,24,36,48]: (octave, semitone) -> absolute idx
     for octv, semi, idx in [(0, 0, 0), (4, 16, 64)]:    # lowest, highest table entry
@@ -47,11 +47,12 @@ def note_range_extremes(s, rep):
 
 
 def lfo_audf_overflow(s, rep):
-    """A deep LFO on a very high note pushes AUDF below 0; POKEY's AUDF is an
-    8-bit byte so it WRAPS (a documented glitch, not a crash). Verify the wrap
-    happens AND that turning the LFO off cleanly restores the right pitch (no
-    permanent corruption)."""
-    rep.section("stress: LFO AUDF 8-bit wraparound on a high note (+ recovery)")
+    """A deep LFO on a very high note used to push AUDF below 0 and WRAP the
+    8-bit byte (an octave-plus jump down at every vibrato trough). Since the
+    2026-11 review the vibrato is scaled to the note and add_clamp saturates, so
+    AUDF must stay near the note -- and turning the LFO off restores the exact
+    pitch (no permanent corruption)."""
+    rep.section("stress: deep LFO on a high note never wraps AUDF (+ recovery)")
     with s.frozen("trigger_voices"):
         s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
         s.set("sus", 14); s.set("detune", 0)
@@ -60,13 +61,12 @@ def lfo_audf_overflow(s, rep):
         s.set("lfod", 15); s.set("lfor", 12)
         af = s.timeline(40, voices=(0,)).audf(0)
         lo, hi = min(af), max(af)
-        # base AUDF 3, offset down -> wraps to ~250s: span must straddle the wrap
-        rep.check("deep LFO on a high note wraps AUDF (8-bit)",
-                  lo < 16 and hi > 200, f"AUDF {lo}..{hi}")
+        # base AUDF 3: the scaled offset is tiny and clamped -> no wrap to ~250s
+        rep.check("deep LFO on a high note does NOT wrap AUDF",
+                  hi < 16, f"AUDF {lo}..{hi}")
         rep.check("AUDF always a valid byte (no crash/garbage)",
                   all(0 <= v <= 255 for v in af), f"{lo}..{hi}")
-        # turn the LFO fully off: lfod=0 alone leaves the triangle counter to
-        # decay slowly, so zero it directly (and the offset) for a clean state
+        # turn the LFO off (lfod=0 zeroes the offset at once) and reset its phase
         s.set("lfod", 0); s.poke(0x0665, 0); s.poke(0x0668, 0); s.frame(4)
         rep.check("LFO off restores the exact note AUDF (no corruption)",
                   s.chan(1)[0] == 3, f"AUDF={s.chan(1)[0]}")
@@ -99,9 +99,48 @@ def rapid_clock_switch(s, rep):
               f"rms={dsp.rms(clip):.4f}")
 
 
+def note_held_across_clock_change(s, rep):
+    """A note HELD while the CLOCK mode changes must keep sounding. The clock-change
+    handler clears all voices and releases held_voice; it must ALSO drop the live-key
+    edge (prev_held) so the still-held key re-triggers in the new mode instead of going
+    silent until the key is released and pressed again.
+
+    Regression for the user-reported "changing CLOCK a few times stopped it playing":
+    rapid_clock_switch missed this because it re-pressed a FRESH note after the storm,
+    which always re-triggers; the bug only bites a note held ACROSS the change."""
+    rep.section("stress: a held note survives a CLOCK-mode change")
+    s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+    s.set("sus", 14); s.set("atk", 0); s.set("lfod", 0); s.set("detune", 0)
+    s.set("octave", 2); s.poke(GLIDE, 0); s.poke(0x0665, 0); s.poke(0x0668, 0)
+    with s.held_key(0):
+        hv = s.get("held")
+        rep.check("held note sounds before the clock change",
+                  hv != 0xFF and (s.chan(hv + 1)[1] & 0x0F) > 0,
+                  f"held={hv:#x}")
+        # NORMAL -> 15kHz with the key still down (engine detects clock15 != prev_clkm,
+        # resets voices) -> the held key must re-trigger, not go silent.
+        s.set("clock15", 1); s.frame(6)
+        hv = s.get("held")
+        rep.check("held note still sounds after CLOCK 0->1",
+                  hv != 0xFF and (s.chan(hv + 1)[1] & 0x0F) > 0,
+                  f"held={hv:#x} AUDC={s.chan(hv + 1)[1]:#x}" if hv != 0xFF else "voice released")
+        # ...and back again
+        s.set("clock15", 0); s.frame(6)
+        hv = s.get("held")
+        rep.check("held note still sounds after CLOCK 1->0",
+                  hv != 0xFF and (s.chan(hv + 1)[1] & 0x0F) > 0,
+                  f"held={hv:#x} AUDC={s.chan(hv + 1)[1]:#x}" if hv != 0xFF else "voice released")
+    s.set("clock15", 0); s.poke(0x0689, 0)
+
+
 def porta_plus_arp(s, rep):
-    """Two effects that both want voice 0 (portamento glide + arpeggiator):
-    they should coexist — the arp still cycles audible notes (no crash/stuck)."""
+    """Two effects that both want voice 0 (portamento glide + arpeggiator): they
+    should coexist — the arp keeps cycling its notes (no crash/stuck) and the output
+    stays audible. Cycling is checked at the REGISTER level: the arp rewrites voice 0's
+    target note (voice_note[0]) every step, which is deterministic. The acoustic
+    distinct-pitch detector was flaky here because the glide SMEARS the pitch between
+    targets, so intermediate notes fall below the 10%-of-frames threshold and the
+    count of distinct heard pitches jittered between 1 and 4."""
     rep.section("stress: portamento + arpeggiator together")
     s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
     s.set("sus", 12); s.set("lfod", 0); s.set("detune", 0); s.set("octave", 1)
@@ -110,11 +149,18 @@ def porta_plus_arp(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0); s.set("lastv", 3)
         s.set("arp_step", 0); s.set("arp_timer", 1); s.set("arp", 6)
-        clip = s.capture("porta_arp", 90)
-        heard = dsp.distinct_pitches(clip)
+        # arp rate 6 -> a step every 10 frames; 80 frames = 8 steps over the
+        # root/+4/+7/+12 pattern, so voice 0's target note visits all 4 reliably.
+        targets = set()
+        for _ in range(80):
+            s.frame(1)
+            hv = s.get("held")
+            if hv != 0xFF:
+                targets.add(s.get("vnote", hv))
+        clip = s.capture("porta_arp", 24)
         rep.check("glide+arp stays audible and cycles notes",
-                  dsp.rms(clip) >= 4e-3 and len(heard) >= 2,
-                  f"rms={dsp.rms(clip):.4f} heard={sorted(heard)}")
+                  dsp.rms(clip) >= 4e-3 and len(targets) >= 2,
+                  f"rms={dsp.rms(clip):.4f} targets={sorted(targets)}")
         s.set("arp", 0); s.set("note_idx", 0xFF)
     s.poke(GLIDE, 0); s.frame(2)
 
@@ -241,7 +287,8 @@ def rapid_retrigger(s, rep):
     rep.section("stress: rapid retriggering then clean release")
     s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
     s.set("sus", 10); s.set("atk", 0); s.set("rel", 1); s.set("arp", 0)
-    s.poke(GLIDE, 0)
+    s.poke(GLIDE, 0); s.set("detune", 0)     # DETUNE>0 = unison pairs (0/2 only)
+    s.set("drum_dec", 0); s.set("hpf_cut", 0)  # both shrink the voice pool
     seen = set()
     with s.frozen("read_keyboard"):
         for n in range(24):
@@ -343,6 +390,7 @@ SCENARIOS = [
     note_range_extremes,
     lfo_audf_overflow,
     rapid_clock_switch,
+    note_held_across_clock_change,
     porta_plus_arp,
     mega_combo,
     sequencer_edge_patterns,

@@ -10,14 +10,14 @@ allow short settle windows.
 from .. import dsp
 
 PRESET = 0x06C5
-BANK = 0x0700
+BANK = 0x6180
 PRESET_IDX = 15         # PRESET param's index (skipped by save/load)
 NSAVE = 18              # saved params per slot = all 19 except PRESET
 # bank stores params in index order, skipping PRESET(15): detune(idx12) -> bank pos 12
 DETUNE_BANK = 12
 # factory patches (only the non-default params per slot) — must match preset_factory
 FACTORY = {
-    0: dict(wave=1, volume=10, octave=2, sus=8, arp=0, porta_rate=0, hpf_cut=0),
+    0: dict(wave=0, volume=10, octave=2, sus=8, arp=0, porta_rate=0, hpf_cut=0),
     1: dict(wave=1, volume=12, octave=2, atk=6, sus=14, lfod=5, detune=6),
     2: dict(wave=0, volume=13, octave=3, porta_rate=6, hpf_cut=4, lfod=8),
     3: dict(wave=0, volume=12, detune=8, arp=9, tempo=10),
@@ -88,7 +88,7 @@ def preset_save_fire(s, rep):
 
 def preset_changes_sound(s, rep):
     """ACOUSTIC: different presets actually sound different (e.g. the LEAD patch
-    with its high-pass + square wave vs the INIT pure tone)."""
+    with its high-pass + glide vs the plain INIT tone)."""
     rep.section("presets: different presets sound different (PCM)")
     def hear(slot):
         _load_slot(s, slot)

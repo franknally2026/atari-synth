@@ -20,7 +20,7 @@ def _freeze_modulation(s):
     timbre — far more stable for golden/round-trip comparison than a modulated
     (or gliding) one."""
     s.set("lfod", 0); s.set("detune", 0); s.set("arp", 0); s.poke(0x06B6, 0)  # glide
-    s.poke(0x0665, 0); s.poke(0x0668, 0)            # lfo_level_u, lfo_offset
+    s.poke(0x0665, 0); s.poke(0x0668, 0)            # lfo_phase, lfo_offset
     s.frame(2)
 
 

@@ -25,15 +25,20 @@ effect-pair, each asserted to stay audible and non-collapsing.
 
 ## Run
 
+From the repo root:
+
 ```sh
-python3 -m tools.synthtest.run             # everything
-python3 -m tools.synthtest.run acoustic    # only the acoustic group
+python3 -m tools.synthtest.run             # everything (~11 min with audio)
+python3 -m tools.synthtest.run sequencer   # only groups matching "sequencer"
 python3 -m tools.synthtest.run --no-audio  # skip PCM capture (timeline only)
 ```
 
-Boots `synth.xex` once under headless AltirraSDL, runs every scenario, prints a
-grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
-`shots/audio/`, screenshots in `shots/`.
+Assembles a test-only binary, `synth_emu.xex` + `synth_emu.lst`
+(`mads synth.asm -d:EMU_KBD_IRQ=1`, i.e. with the keyboard IRQ enabled, which
+AltirraSDL's cooked-key injection needs — the shipping `synth.xex` keeps
+`IRQEN`=0), boots it once under headless AltirraSDL, runs every scenario (154),
+prints a grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
+`shots/audio/`, screenshots in `shots/` (tracked in git — a run rewrites them).
 
 ## Layout
 
@@ -41,7 +46,7 @@ grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
 |---|---|
 | `notes.py` | pitch maths; AUDF/16-bit divider → Hz; parses the chromatic tables straight from `synth.asm` |
 | `dsp.py` | PCM analysis (FFT autocorrelation pitch, spectral timbre, RMS/ADSR envelope, vibrato, beat) |
-| `harness.py` | `Synth`: launch/boot/teardown, pokes/peeks, `play()`, `frozen()`, register/level `timeline()`, PCM `capture()` |
+| `harness.py` | `Synth`: builds `synth_emu.xex`, launch/boot/teardown, pokes/peeks, `play()`, `frozen()`, register/level `timeline()`, PCM `capture()` |
 | `scenario.py` | `Timeline`, `Reporter`, `assert_*` acoustic/timeline helpers, combo-matrix generators |
 | `scenarios/bridge.py` | AltirraBridge contract: `AUDIO_STATE` schema + idle + clock labels + `freq_hz/period_cycles` self-consistency, 8-bit engine fidelity from reported Hz (no PCM), and the `JOY`-burst-then-`KEY` regression for ilmenit/AltirraSDL#72 |
 | `scenarios/core.py` | engine + UI behaviour (timeline-based): defaults, play, polyphony, ADSR, GR.8 UI, param nav/clamp, multi-page nav, selector/toggle glyphs, CLOCK toggle + value cells draw in-place (no cross-param bleed — "R08L" regression net), VU meters |
@@ -52,11 +57,13 @@ grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
 | `scenarios/drum.py` | drum voice (DRUM + RHYTHM on page 3, the Sequencer page): live '1'-key hit + drum-lane recording + RHYTHM auto-beat + $FD seq trigger, channel-4 decay, noise timbre, decay scaling, coexists with melody |
 | `scenarios/hpfilter.py` | high-pass filter (HP FILTER on page 2, FX/Patch): AUDCTL bit2 + ch3 cutoff clock, low-fundamental removal, cutoff scaling, 16-bit disable |
 | `scenarios/presets.py` | patch presets: load on slot select, fire-to-save, factory bank, distinct patches, audibly different |
-| `scenarios/stress.py` | unusual/widest scenarios: note-range extremes + clamp, LFO AUDF 8-bit wraparound, rapid clock-mode thrashing, conflicting effects (porta+arp, drum+HP, seq+arp, porta in 16-bit), mega-stack, degenerate sequencer patterns, extreme ADSR, octave-change-while-ringing, rapid retrigger, and the silence-after-chaos integrity guard |
+| `scenarios/stress.py` | unusual/widest scenarios: note-range extremes + clamp, deep LFO on high notes never wraps 8-bit AUDF, rapid clock-mode thrashing, conflicting effects (porta+arp, drum+HP, seq+arp, porta in 16-bit), mega-stack, degenerate sequencer patterns, extreme ADSR, octave-change-while-ringing, rapid retrigger, and the silence-after-chaos integrity guard |
 | `scenarios/quantitative.py` | *exact* measurements & property sweeps: full-range 16-bit tuning (<5c), octave-doubling across the keyboard, loudness monotonic over all 16 levels, ADSR steps every (rate+1) frames, sustain=min(sus,vol) tracking, LFO depth scaling, detune beat frequency = AUDF-spread Hz, waveform harmonic identity (odd_even, SQUARE≡PURE) |
 | `scenarios/timing.py` | rhythm from the rendered audio (inter-onset interval = tempo) + exact per-frame step counts (seq (16-tempo)*2+2, arp 16-rate, drum-beat period) |
 | `scenarios/workflow.py` | multi-stage / end-to-end: record→play→verify, melody+drum in one pattern, full 18-param preset round-trip, factory golden (audible + brightness ordering), capture determinism, and a full user session (build→save→record→play→load→reload) with audio checkpoints |
 | `scenarios/combos.py` | curated presets + pairwise matrix + stacked acoustic combos + held-note no-collapse |
+| `scenarios/input.py` | laptop-play controls (run near the end): Up/Down auto-repeat, Tab page flip, arrow keys, plain + Shift letter shortcuts, 16-bit inert strike-through, preset names + `SAVED` flash, Return saves a preset |
+| `scenarios/review2026.py` | 18 regressions for the 2026-11 deep review (`docs/DEEP_REVIEW_2026-11.md`), run last: 16-bit switch keeps SKCTL/IRQEN, HPF every note sounds, separate live/sequencer gates, drum key not arpeggiated + shows `DRM`, vibrato never wraps, long labels intact, GLIDE inert in 16-bit, unison DETUNE, preset bank clear of DOS, ATTACK 0 instant, LFO rate independent of depth, glide big-leap + legato, RHYTHM locked to the pattern, Shift+Tab, step-entry rest/undo, BUZZ dodges silent dividers |
 
 ## Adding a test
 
