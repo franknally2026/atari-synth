@@ -34,7 +34,10 @@ def _settle_then_play(s, note_a, note_b, glide, settle=30):
     for _ in range(settle):
         s.frame(1)
     s.set("note_idx", note_b)
-    s.poke(GLIDE_TIMER, glide)   # full step delay -> first frame still shows note_a
+    # full step delay -> first frame still shows note_a. Never poke 0: the engine
+    # never holds porta_timer=0 (it reloads with porta_rate >= 1), and a 0 left here
+    # wraps to 255 on the next `dec` once GLIDE is turned on (stalls the 1st glide step).
+    s.poke(GLIDE_TIMER, max(glide, 1))
 
 
 def porta_param(s, rep):
