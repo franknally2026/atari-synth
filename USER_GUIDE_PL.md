@@ -48,7 +48,8 @@ pianina na dole. To wszystko — możesz grać.
 ## 2. Co widać na ekranie
 
 - **Panel (góra):** rzędy **gałek** i przełączników — to są regulatory brzmienia.
-  Jeden regulator naraz jest **podświetlony** (jego etykieta narysowana w negatywie);
+  Jeden regulator naraz jest **podświetlony** (jego etykieta narysowana w negatywie
+  na pomarańczowym pasku);
   to właśnie nim steruje joystick (albo klawisze strzałek).
 - **Nazwa dźwięku (prawy górny róg):** pokazuje aktualnie grany dźwięk, np. `C 4`
   (albo `DRM`, gdy uderzasz klawisz perkusji).
@@ -274,7 +275,9 @@ dźwięk, **`X`** perkusja, **`-`** przedłużenie (tie), **`·`** pauza, a **�
 oznacza aktualnie grany krok.
 
 **Najprostszy sposób — zagraj na żywo (nagrywanie w czasie rzeczywistym):**
-1. Naciśnij raz **SELECT**. To czyści sekwencję i zaczyna nagrywanie w tempie.
+1. Naciśnij raz **SELECT**. To zaczyna nagrywanie w tempie (to, co już jest w
+   sekwencji, zostaje — jeśli chcesz zacząć od zera, najpierw naciśnij
+   **Shift+`<`**).
 2. **Graj dźwięki** na klawiaturze — są zapisywane zgodnie z rytmem, gdy grasz.
 3. Naciśnij **SELECT** ponownie, by zatrzymać nagrywanie. Pętla gra dalej.
 4. Naciśnij **START**, by zatrzymać odtwarzanie (i ponownie, by wznowić). Dostrój
@@ -283,10 +286,10 @@ oznacza aktualnie grany krok.
 Dopóki nagrywanie jest uzbrojone, pętla kręci się dalej, a granie w kolejnych
 przebiegach **dogrywa** dźwięki do sekwencji (overdub), więc możesz budować ją
 warstwami: nowo uderzony dźwięk zastępuje to, co było na danym kroku, a
-przytrzymany dźwięk wypełnia tylko puste kroki. Gdy naciśniesz SELECT, by
-skończyć, nagranie jest zamknięte — **ponowne naciśnięcie SELECT zaczyna zupełnie
-nowe nagranie i czyści sekwencję**, więc wszystkie warstwy nagrywaj za jednym
-podejściem.
+przytrzymany dźwięk wypełnia tylko puste kroki. Późniejsze ponowne naciśnięcie
+SELECT **dogrywa na to, co już masz** — jeśli pętla gra, toczy się dalej bez
+restartu. Żeby wyczyścić sekwencję i zacząć od nowa, naciśnij **Shift+`<`**
+(klawisz CLEAR Atari).
 
 Możesz też trzymać dźwięk na żywo nad grającą pętlą — sekwencja go nie ucina, a
 Twoje granie nie wycisza sekwencji.
@@ -297,13 +300,14 @@ Twoje granie nie wycisza sekwencji.
 2. Teraz każdy naciśnięty klawisz wypełnia **jeden krok** i przechodzi do
    następnego. Buduj melodię dźwięk po dźwięku. **Spacja** wstawia pauzę (pusty
    krok), a **Backspace** usuwa ostatni krok (linia podpowiedzi pokazuje
-   `SPACE=REST   BACKSPACE=UNDO`).
+   `SPACE=REST   BACKSPACE=UNDO`). Jeśli sekwencja ma już kroki, wpisywanie
+   zaczyna się za ostatnim z nich.
 3. Naciśnij **START**, by odtworzyć sekwencję.
 
 ### 5.10 Dodaj ścieżkę perkusji do sekwencji
 
-Dograj perkusję do tej samej sekwencji co melodia — w **tej samej sesji
-nagrywania** (ponowne naciśnięcie SELECT wyczyściłoby sekwencję):
+Dograj perkusję do tej samej sekwencji co melodia — w tym samym nagraniu albo
+w kolejnym (ponowne uzbrojenie zachowuje to, co nagrałeś):
 
 1. Najpierw zwiększ **DRUM** (jest tuż obok, na stronie Sequencer).
 2. Naciśnij **SELECT** i w pierwszym przebiegu zagraj melodię.
@@ -333,6 +337,16 @@ LEAD, ARP). Brzmienie, które słyszysz po włączeniu, to slot 0, INIT.
 
 Teraz możesz w każdej chwili do niego wrócić, wybierając ten slot.
 
+**Trzymaj presety na dysku.** Sloty są w pamięci, więc znikają po wyłączeniu
+Atari. Gdy zaznaczony jest **PRESET**:
+- **Shift+S** zapisuje wszystkie cztery sloty do pliku `D:SYNTH.PRE`;
+- **Shift+G** wczytuje je z powrotem (wybrany slot od razu gra).
+
+Pole PRESET mignie napisem `WROTE` (zapisano), `READ` (wczytano) albo `ERROR`
+(błąd). Potrzebna jest stacja dysków i DOS (np. uruchom DOS 2.5 i z niego wczytaj
+syntezator). Na czas pracy stacji dźwięk na chwilę milknie. Bez dysku zobaczysz
+po prostu `ERROR` — sloty zostają bez zmian.
+
 ---
 
 ## 6. Ściąga ze sterowaniem
@@ -347,6 +361,9 @@ Teraz możesz w każdej chwili do niego wrócić, wybierając ten slot.
   (odwzorowują joystick)
 - **Tab** / **Shift+Tab** — przeskocz na następną / poprzednią stronę
 - **Return** — zapisz do wybranego slotu presetu (gdy zaznaczony jest PRESET)
+- **Shift+S** / **Shift+G** — zapisz / wczytaj wszystkie sloty presetów na / z
+  dysku (gdy zaznaczony jest PRESET)
+- **Shift+`<`** (CLEAR) — wyczyść sekwencję
 - **Spacja** / **Backspace** — przy wpisywaniu krokowym: wstaw pauzę / usuń
   ostatni krok
 - **Podkreślona litera** regulatora od razu na niego przeskakuje (Shift+litera dla
@@ -363,8 +380,8 @@ Teraz możesz w każdej chwili do niego wrócić, wybierając ten slot.
 
 **Klawisze konsoli**
 - START — odtwarzanie / stop sekwencera
-- SELECT — nagrywanie sekwencera (w czasie rzeczywistym; po uzbrojeniu naciśnij
-  START, by wpisywać krokowo)
+- SELECT — nagrywanie sekwencera (w czasie rzeczywistym, zachowuje sekwencję; po
+  uzbrojeniu naciśnij START, by wpisywać krokowo)
 - OPTION — pedał sustain (przytrzymaj, by dźwięki wybrzmiewały)
 
 **Trzy strony panelu** (Tab przełącza, albo przewijaj w górę/dół)
@@ -400,10 +417,9 @@ DETUNE (unisono) zajmuje dwa głosy na dźwięk, DRUM zatrzymuje jeden kanał dl
 siebie, HP FILTER używa dwóch kanałów jako zegara, a 16-BIT łączy kanały w pary.
 Każde z nich zmniejsza liczbę dźwięków, które mogą brzmieć jednocześnie.
 
-**Nacisnąłem ponownie SELECT i moja sekwencja zniknęła.**
-Uzbrojenie SELECT zawsze czyści sekwencję i zaczyna nowe nagranie. Żeby dograć
-kolejne dźwięki albo perkusję, graj dalej, dopóki nagrywanie jest uzbrojone
-(zob. 5.9 / 5.10).
+**Jak zacząć sekwencję od nowa?**
+Naciśnij **Shift+`<`** (CLEAR). SELECT nigdy niczego nie kasuje — tylko dogrywa
+na to, co już jest (zob. 5.9 / 5.10).
 
 **Moja melodia gra, ale przytrzymany dźwięk ciągle się ponawia / klika w pętli.**
 Trzymaj dźwięk dłużej podczas nagrywania — przytrzymane dźwięki zapisują się jako
@@ -419,6 +435,11 @@ przeskoczyć.
 **Zmiana OCTAVE nie zmieniła dźwięku, który już gra.**
 Oktawa wpływa tylko na *następny* zagrany dźwięk; dźwięki już wybrzmiewające
 zachowują swoją wysokość.
+
+**OCTAVE nie idzie wyżej niż +0.**
+W trybach NORMAL i 15 KHZ 8-bitowe strojenie nie zagra wyższych dźwięków czysto,
+więc OCTAVE zatrzymuje się tam na +0. Ustaw **CLOCK** na **16-BIT**, by sięgnąć
++1 i +2.
 
 **Sekwencer nie nagrywa perkusji.**
 Najpierw upewnij się, że **DRUM > 0**, a potem naciskaj `1` podczas nagrywania.
@@ -437,8 +458,8 @@ Najpierw upewnij się, że **DRUM > 0**, a potem naciskaj `1` podczas nagrywania
   albo GLIDE (żaden z nich nie działa w 16-BIT).
 - **Na pad:** wolny ATTACK i RELEASE, wysoki SUSTAIN, odrobina DETUNE,
   przytrzymane przez OPTION.
-- **Zbuduj groove:** nagraj krótką melodię (5.9) i, nie rozbrajając nagrywania,
-  dograj ścieżkę perkusji (5.10); ustaw TEMPO i niech pętla gra, a Ty graj do tego
+- **Zbuduj groove:** nagraj krótką melodię (5.9), a potem dograj ścieżkę
+  perkusji (5.10) — w tym samym albo kolejnym nagraniu; ustaw TEMPO i niech pętla gra, a Ty graj do tego
   na wierzchu.
 - **Zgubiłeś brzmienie, które miałeś?** Jeśli zapisałeś je do presetu (5.11), po
   prostu ponownie wybierz ten slot.

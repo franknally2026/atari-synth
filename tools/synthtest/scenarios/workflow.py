@@ -99,7 +99,7 @@ def preset_roundtrip_all_params(s, rep):
     assert they all restore exactly and the PRESET selector itself is not stored."""
     rep.section("workflow: full 18-param preset round-trip")
     # distinct value within each param's range; idx 15 (PRESET) is skipped
-    sig = {0: 2, 1: 11, 2: 3, 3: 1, 4: 6, 5: 9, 6: 7, 7: 4, 8: 13,
+    sig = {0: 2, 1: 11, 2: 1, 3: 1, 4: 6, 5: 9, 6: 7, 7: 4, 8: 13,
            9: 10, 10: 8, 11: 3, 12: 9, 13: 2, 14: 6, 16: 5, 17: 12, 18: 7}
     _load_slot(s, 0)
     s.set("curparam", 15); s.frame(8)
@@ -121,7 +121,7 @@ def preset_roundtrip_all_params(s, rep):
     # and left every live param perturbed. Restore the factory INIT patch into
     # slot 0 and reset the live state so downstream scenarios (golden_fingerprints,
     # full_user_session) see a clean synth. (preset_factory slot 0 = INIT.)
-    init = {0: 1, 1: 10, 2: 2, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 8, 9: 3,
+    init = {0: 0, 1: 10, 2: 2, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 8, 9: 3,
             10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 8, 17: 0, 18: 0}
     for idx, v in init.items():
         s.set(PARAM_VARS[idx], v)
@@ -160,7 +160,7 @@ def capture_determinism(s, rep):
     rep.section("workflow: capture determinism (same patch twice)")
     def grab():
         with s.frozen("trigger_voices"):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
+            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 13)
             s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)  # glide
             s.poke(0x0665, 0); s.poke(0x0668, 0)
             s.set("vnote", 0, 0); s.set("vlevel", 13, 0)   # idx 0 (~262Hz): rock-solid pitch
@@ -196,14 +196,14 @@ def full_user_session(s, rep):
     s.set("held", 0xFF); s.frame(2)
     # A: build a patch and capture it
     s.set("clock15", 0); s.poke(0x0689, 0)
-    # A clean, unmodulated PURE patch at a low octave -> rock-solid pitch + RMS,
+    # A clean, unmodulated SQUARE patch at a low octave -> rock-solid pitch + RMS,
     # so the save->reload round-trip can be compared acoustically without noise.
     # Fully specify EVERY saved param (skip 15 PRESET) so this stage is immune to
     # whatever a prior scenario left behind (e.g. a leaked detune smears the
     # capture and the A!=D comparison fails for reasons unrelated to presets).
     # New 3-page index order: 0 wave 1 vol 2 oct 3 clk 4 lfor 5 lfod | 6 atk 7 dec
     # 8 sus 9 rel 10 arp 11 arpm | 12 det 13 hpf 14 glide | 16 tempo 17 drum 18 rhythm
-    clean = {0: 1, 1: 13, 2: 0, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 12, 9: 4,
+    clean = {0: 0, 1: 13, 2: 0, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 12, 9: 4,
              10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 8, 17: 0, 18: 0}
     for idx, v in clean.items():
         s.set(PARAM_VARS[idx], v)

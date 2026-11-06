@@ -101,7 +101,7 @@ def hpf_disabled_in_16bit(s, rep):
     AUDCTL keeps its 16-bit value, bit 2 not forced on."""
     rep.section("hpfilter: disabled in 16-bit mode")
     with s.frozen("trigger_voices"):
-        s.set("wave", 1); s.set("volume", 13); s.set("sus", 14)
+        s.set("wave", 0); s.set("volume", 13); s.set("sus", 14)
         s.set("clock15", 2); s.poke(0x0689, 2)
         s.set("vnote", 24, 0); s.set("vlevel", 13, 0)
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)

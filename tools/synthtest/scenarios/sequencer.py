@@ -141,6 +141,9 @@ def realtime_record(s, rep):
         s.consol(start=True); s.frame(3); s.consol(); s.frame(3)
     if s.get("seq_rec"):
         s.consol(select=True); s.frame(3); s.consol(); s.frame(3)
+    for i in range(16):                        # arming keeps the pattern now:
+        s.set("seq_notes", 0xFF, i)            # start empty (what CLEAR does)
+    s.set("seq_len", 0)
     s.consol(select=True); s.frame(3); s.consol(); s.frame(3)   # SELECT only
     rep.check("SELECT enters real-time record (clock running)",
               s.get("seq_rec") == 1 and s.get("seq_play") == 1,
@@ -207,24 +210,25 @@ def playback_audible(s, rep):
 
 
 def realtime_arm_clears_and_runs(s, rep):
-    """SELECT arms real-time record: it CLEARS the pattern, starts the clock
-    (seq_play=1), and records from step 0. Disarming punches out but keeps the
-    loop playing."""
-    rep.section("sequencer: SELECT arms real-time record (clears + runs clock)")
+    """SELECT arms real-time record: it starts the clock (seq_play=1) and records
+    from step 0. Arming is NON-destructive (P1-P6 proposal P2): the existing
+    pattern is kept so takes layer up; Shift+< (CLEAR) wipes it (see
+    proposals.py). Disarming punches out but keeps the loop playing."""
+    rep.section("sequencer: SELECT arms real-time record (keeps pattern + runs clock)")
     s.set("curparam", 16); s.frame(2)
     # the first console edge after an idle console is swallowed, so prime it with a
     # throwaway SELECT cycle, then force a clean disarmed start.
     s.consol(); s.frame(3)
     s.consol(select=True); s.frame(4); s.consol(); s.frame(4)        # prime
     s.set("seq_play", 0); s.set("seq_rec", 0)
-    for i, n in enumerate((1, 2, 3, 4)):                             # notes to wipe
+    for i, n in enumerate((1, 2, 3, 4)):                             # notes to keep
         s.set("seq_notes", n, i)
     s.consol(select=True); s.frame(4); s.consol(); s.frame(4)        # arm for real
     rep.check("arming starts the clock (play=1, rec=1)",
               s.get("seq_play") == 1 and s.get("seq_rec") == 1,
               f"play={s.get('seq_play')} rec={s.get('seq_rec')}")
-    cleared = [s.get("seq_notes", i) for i in range(4)]
-    rep.check("arming clears the existing pattern", cleared == [0xFF] * 4, cleared)
+    kept = [s.get("seq_notes", i) for i in range(4)]
+    rep.check("arming keeps the existing pattern", kept == [1, 2, 3, 4], kept)
     s.consol(select=True); s.frame(4); s.consol(); s.frame(4)        # disarm
     rep.check("disarming keeps the loop playing", s.get("seq_play") == 1, s.get("seq_play"))
     s.set("seq_play", 0); s.set("seq_rec", 0)

@@ -62,14 +62,68 @@ Legend: **FIXED** = changed on this branch, with a regression test ·
 * TESTING.md / synthtest README: test binary is `synth_emu.xex` built with `EMU_KBD_IRQ=1`; scenario count; missing `input.py` entry; `shots/` is tracked, not ignored. Fixed.
 * Stale comments inside `synth.asm` (old layouts, "17 params", prev_disp range). Fixed.
 
-## E. PROPOSED (your call — not changed)
+## E. Proposals P1–P6 — DONE (branch `feature/p1-p6-proposals`)
 
-* **P1 — SQUARE and PURE are the same sound.** `wave_base` uses `$A0` and `$E0`, which are both POKEY's pure-tone distortion, and the test suite even asserts they are identical. One of the four waveform slots is wasted. Option: replace PURE with a distinct POKEY timbre (e.g. `$20`, the 5-bit poly "gritty" tone), and give it a new icon and name.
-* **P2 — Non-destructive re-arm.** Make SELECT arm **without** clearing (true layered overdub across takes), with a dedicated CLEAR key (e.g. Shift+`<`) to wipe the pattern.
-* **P3 — Top-octave tuning (8-bit).** In NORMAL mode, OCTAVE +1/+2 land on AUDF 2–14, where several adjacent keys share one divider (POKEY's 8-bit limit). Options: clamp the octave range in NORMAL mode, or switch ch1/ch3 to the 1.79 MHz clock for high notes.
-* **P4 — Real-hardware re-test** of 16-BIT + keyboard now that A1 is fixed. If A1 was the wedge, the per-frame `SKRES`/`SKCTL` rewrite may no longer be needed (it is harmless, so it stays).
-* **P5 — Save presets to disk** (D: via CIO) so patches survive power-off.
-* **P6 — PMG/DLI colour** (initiative items #9/#10, still deferred).
+All six were approved and implemented on a follow-up branch. Regression tests:
+`tools/synthtest/scenarios/proposals.py`.
+
+* **P1 — GRIT replaces PURE.** PURE (`$E0`) was the same pure-tone distortion as
+  SQUARE (`$A0`). Slot 1 is now **GRIT**, POKEY's 5-bit poly (`$20`), with a new
+  irregular-pulse icon. Like BUZZ, it goes silent (or turns into a plain square)
+  when the channel period is a multiple of the poly length (31 clocks), so a
+  `grit_dead` bitmap steps it off `(AUDF+1)%31==0` in NORMAL/15 KHZ. The factory PAD
+  preset moved from slot 1 to SQUARE, so it sounds exactly as before.
+  * **Found on the way: 16-BIT BUZZ was silent on notes 3, 15 and 27** (A18 only
+    fixed the 8-bit modes). A joined pair underflows every N+7 clocks, so BUZZ is
+    dead iff `(N+7)%15==0` and GRIT iff `(N+7)%31==0` (note 33). New `dodge16`
+    checks the *final* 16-bit divider each frame (after vibrato/detune) using
+    256≡1 (mod 15) and 256≡8 (mod 31) and moves a dead one to N+1. It's inaudibly
+    flat, and the measured output is now audible.
+* **P2 — Non-destructive arm + CLEAR.** SELECT keeps the pattern. Armed from stopped, it
+  starts the clock from step 0. Armed while the loop plays, it punches in without
+  restarting. Step entry appends after the last step. **Shift+`<`** (the
+  Atari CLEAR key) wipes the pattern and loop length; the transport keeps its state.
+* **P3 — OCTAVE capped at +0 in NORMAL/15 KHZ.** One clamp in `mode_sync` covers the
+  knob, preset loads and a CLOCK change away from 16-BIT. The factory LEAD preset
+  stored OCTAVE +1 in NORMAL, so it now stores +0 (an octave lower than before).
+  16-BIT keeps the full ±2.
+* **P5 — Disk presets.** With PRESET selected, **Shift+S** writes `D:SYNTH.PRE`
+  (`SYN1` + the 72-byte bank) and **Shift+G** reads it back and applies the
+  selected slot. It uses CIO on IOCB #1. Sound is silenced for the blocking I/O,
+  and POKMSK/IRQEN are restored afterwards (SIO borrows them). A missing file or a
+  bad header shows `ERROR` and leaves the bank untouched. Loaded values are
+  clamped to each parameter's range. An EOF status on a read that still
+  delivered every byte is accepted (some DOSes do that).
+* **P6 — Colour.** DLI bands are back: blue title, green panel, neutral keyboard.
+  The DLI picks its band from `VCOUNT` instead of a per-frame counter, so an
+  overrunning frame can't shift the colours. PMG: players 0+1 (quad width, one bit
+  per character cell) put an orange bar under the focused label, sized to the
+  label. Player 2 is a blue playhead over the playing step on the Sequencer page.
+  GTIA keeps COLPF1's luminance on hi-res pixels and takes the player's hue, so the
+  text stays readable. PM area `$6800` (single-line); new code lives in a high
+  segment at `$6200` because the `$2000` block is full.
+
+### P4 — real-hardware retest (needs you)
+
+A1 (the 16-bit frame writing SKCTL=0 / IRQEN) is the likely real cause of the
+old "16-BIT wedges the keyboard" bug. The per-frame `SKRES`/`SKCTL` rewrite added
+back then is still in place. Please run this on the real Atari with the
+**shipping** `synth.xex` (not `synth_emu.xex`):
+
+1. Boot, play a few notes (keyboard alive).
+2. Select CLOCK (`C`) and switch NORMAL → 15 KHZ → 16-BIT → NORMAL ten times
+   quickly with the arrow keys, playing a note after each switch.
+3. Stay in **16-BIT** for at least 2 minutes: play, change params with letter
+   shortcuts and Shift shortcuts (`Shift+W`, `Shift+T`), Tab through the pages,
+   start/stop the sequencer.
+4. In 16-BIT, hold a note while switching CLOCK away and back.
+5. With PRESET selected, try **Shift+S** / **Shift+G** with and without a disk in
+   the drive (also checks the keyboard after SIO).
+
+If the keyboard never stops responding, the per-frame `SKRES`/`SKCTL` write can be
+dropped in a later clean-up. (It's harmless, so it stays until you confirm.) If it
+*does* wedge, note the step and whether OPTION/START still work (console keys
+don't go through the keyboard scan).
 
 ## F. Verification
 

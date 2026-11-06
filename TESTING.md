@@ -286,13 +286,14 @@ audibly change envelope timing; LFO RATE scales vibrato speed; the arpeggiator
 audibly cycles several pitches; a simultaneous C/E/G chord presents three
 distinct tones in the mix; octave doubling; semitone == +100 cents (16-bit);
 16-bit real output pitch (registers can't tell you this); the four waveforms
-are distinct timbres (SQUARE/PURE pure-tone, BUZZ richer, NOISE noisier);
+are distinct timbres (SQUARE pure tone, GRIT not the square's spectrum, BUZZ
+richer, NOISE noisier);
 vibrato present at depth 15 / absent at 0; detune produces audible beating.
 Plus the `clock_switch_voice_wrap` regression: a stale `last_voice` from a
 4-voice NORMAL session must wrap when 16-bit drops the limit to 2 (used to
 silence the note and corrupt voice RAM).
 
-**`sequencer.py`:** START transport; arming SELECT clears the pattern and
+**`sequencer.py`:** START transport; arming SELECT keeps the pattern and
 starts the clock; a 16-step pattern visits all steps and triggers each note;
 step-entry recording grows the loop length; playback wraps within the
 *recorded* length; real-time record (SELECT): lead-in lands on step 0, a held
@@ -366,7 +367,7 @@ every `(rate+1)` frames for ATTACK and RELEASE at several rates; sustain ==
 `min(sus, volume)` and tracks *live* changes to either; LFO AUDF swing
 monotonic in depth and `≈ 2*(depth>>1)` at depth 14; the measured detune beat
 matches the Hz predicted from the actual AUDF spread; waveform harmonic
-identity (SQUARE odd-dominant, SQUARE≡PURE, BUZZ/NOISE poly distortions).
+identity (SQUARE odd-dominant, GRIT ≠ SQUARE, BUZZ/NOISE poly distortions).
 
 **`timing.py` — the synth plays at the tempo we designed:** sequencer
 inter-onset interval measured **from the rendered audio** matches
@@ -406,6 +407,25 @@ ATTACK 0 is instant (B1); LFO RATE is independent of
 DEPTH (B2); GLIDE crosses big leaps quickly and is legato (B4); RHYTHM locks to
 the sequencer steps (B5); Shift+Tab goes to the previous page (C1); Space/
 Backspace enter a rest / undo in step entry (C2).
+
+**`proposals.py` — the P1–P6 proposals (`docs/DEEP_REVIEW_2026-11.md` section E),
+registered after `review2026`, 9 scenarios:** GRIT drives distortion `$20`, is
+audible and is not SQUARE's spectrum (P1); the `grit_dead` bitmap matches
+`(AUDF+1)%31==0` and AUDF 30 is never emitted (P1); in 16-BIT the dead BUZZ notes
+3/15/27 and GRIT note 33 move to N+1 and are audible (P1); SELECT keeps the
+pattern, appends step entry after it, and punches in on a running loop without
+restarting it (P2); Shift+`<` CLEAR wipes the pattern but not the transport (P2 —
+the bridge has no `<` key, so the test briefly points the key compare at J);
+OCTAVE is capped at +0 in NORMAL/15 KHZ but not 16-BIT (P3); disk save/load with
+no `D:` device flashes `ERROR`, leaves the bank alone and restores POKMSK (P5); a
+full disk round trip in a **private** emulator with the Altirra host device
+installed as `D:` (`fakedisk`) — file is `SYN1` + the 72-byte bank, a scribbled
+bank comes back (P5); DLI bits on scanlines 7/123, player DMA + priority, the focus
+bar's position/width per label, and the playhead tracking `seq_pos` (P6).
+
+Emulator quirk: AltirraSDL's host device joins paths with a Windows `\` on Linux, so
+a saved file lands next to the mapped folder as `<dir>\synth.pre`; the round-trip
+scenario moves it into the folder before loading.
 
 **`combos.py` — the combination matrix:** curated musical presets (pad, lead,
 fat-arp, buzzy, and the original user case `sus3+lfo7+arp2`) each audible and

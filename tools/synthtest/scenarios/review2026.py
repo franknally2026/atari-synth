@@ -28,7 +28,7 @@ def _quiet(s):
     for k in ("lfod", "detune", "arp", "drum_dec", "hpf_cut", "drum_beat",
               "porta_rate", "seq_play", "seq_rec", "sustain_ped"):
         s.set(k, 0)
-    s.set("wave", 1); s.set("volume", 12); s.set("atk", 0); s.set("dec", 2)
+    s.set("wave", 0); s.set("volume", 12); s.set("atk", 0); s.set("dec", 2)
     s.set("sus", 10); s.set("rel", 1); s.set("octave", 2)
     s.set("held", 0xFF); s.set("prevheld", 0xFF); s.poke(SEQ_VOICE, 0xFF)
     s.set("lastv", 3)
@@ -259,7 +259,7 @@ def a18_buzz_never_silent(s, rep):
         s.set("clock15", 1); s.poke(0x0689, 1); s.hold_voice(0, note=24, level=12); s.frame(3)
         f_15 = s.chan(1)[0]                                    # 15 kHz: 29 -> (30)%5==0
         s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
-        s.set("wave", 1)
+        s.set("wave", 0)
     rep.check("NORMAL: the Q-key C moved off the dead divider 29", f_n == 30, f"AUDF={f_n}")
     rep.check("15 KHZ: moved off a (AUDF+1)%5 divider", (f_15 + 1) % 5 != 0, f"AUDF={f_15}")
 

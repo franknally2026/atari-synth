@@ -60,8 +60,10 @@ panel.
 | **Tab** / **Shift+Tab** | Jump to the next / previous page (1 → 2 → 3 → 1) |
 | **Letter shortcut** | Jump straight to a parameter by its underlined letter (Shift+letter for the ones whose letter is also drawn in inverse) — see [Shortcuts](#parameter-shortcuts) |
 | **START** (console) | Sequencer **play / stop** |
-| **SELECT** (console) | Sequencer **record** arm (real-time record; see [Sequencer](#step-sequencer)) |
+| **SELECT** (console) | Sequencer **record** arm (real-time record, keeps the pattern; see [Sequencer](#step-sequencer)) |
+| **Shift+`<`** (CLEAR) | Wipe the sequencer pattern |
 | **Space** / **Backspace** | In sequencer step entry only: enter a **rest** step / **delete** the last step |
+| **Shift+S** / **Shift+G** | While `PRESET` is selected: **save** / **load** all four preset slots to / from disk (`D:SYNTH.PRE`) |
 | **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing) |
 
 The joystick direction is read from the OS shadow `STICK0` (`$0278`) and the fire
@@ -152,9 +154,9 @@ shown in **inverse video** (the focus highlight).
 
 | # | Name | Range | Page | What it does |
 |--:|------|-------|:----:|---|
-| 0 | `WAVEFORM` | SQUARE / PURE / BUZZ / NOISE | 1 | Oscillator timbre (POKEY distortion) |
+| 0 | `WAVEFORM` | SQUARE / GRIT / BUZZ / NOISE | 1 | Oscillator timbre (POKEY distortion) |
 | 1 | `VOLUME` | 0–15 | 1 | Envelope peak / master level |
-| 2 | `OCTAVE` | −2 … +2 | 1 | Transpose the keyboard by octaves |
+| 2 | `OCTAVE` | −2 … +2 (−2 … +0 in NORMAL / 15 KHZ) | 1 | Transpose the keyboard by octaves |
 | 3 | `CLOCK` | NORMAL / 15 KHZ / 16-BIT | 1 | Oscillator clock / range mode |
 | 4 | `LFO RATE` | 0–15 | 1 | Vibrato speed (higher = faster) |
 | 5 | `LFO DEPTH` | 0–15 (0 = off) | 1 | Vibrato amount (pitch wobble) |
@@ -190,10 +192,12 @@ PAL 50 fps a full 0→15 attack is ~0.3 s at `ATTACK=1` and ~4 s at `ATTACK=15`.
 
 Four POKEY oscillator timbres:
 
-- **SQUARE** and **PURE** — both are *pure-tone* distortions (a divided square
-  wave with odd harmonics). They currently produce the same POKEY tone; SQUARE is
-  the boot default (preset INIT).
-- **BUZZ** — a poly-counter distortion: a buzzier, harmonically richer tone.
+- **SQUARE** — the *pure-tone* distortion (a divided square wave with odd
+  harmonics). The boot default (preset INIT).
+- **GRIT** — the 5-bit poly distortion: the tone is gated by POKEY's 31-step
+  poly counter, giving a gritty, lower, "engine" timbre. (This slot used to be
+  PURE, which was the same POKEY distortion as SQUARE.)
+- **BUZZ** — the 4-bit poly distortion: a buzzier, harmonically richer tone.
 - **NOISE** — a poly-counter pseudo-random tone. POKEY "noise" is a periodic poly
   pattern, *not* white noise — it's semi-tonal but clearly noisier than the pure
   waves. Good for percussion-ish and effect sounds.
@@ -204,6 +208,10 @@ Four POKEY oscillator timbres:
   Louder = higher; 0 is silent.
 - **OCTAVE** transposes the keyboard ±2 octaves (centre = no shift). It affects
   *new* notes — a note already ringing keeps its pitch when you change octave.
+  In the 8-bit clock modes (NORMAL / 15 KHZ) it stops at **+0**: above that the
+  8-bit dividers get so small that neighbouring keys share one divider and play
+  the same, out-of-tune pitch. Switching CLOCK from 16-BIT to an 8-bit mode pulls
+  a higher OCTAVE down to +0. The full +1/+2 range is available in 16-BIT.
 
 ### ADSR envelope (`ATTACK` / `DECAY` / `SUSTAIN` / `RELEASE`)
 
@@ -289,8 +297,8 @@ Three oscillator modes, each with its own tuning and channel layout:
 - **NORMAL** — 64 kHz POKEY clock, 8-bit dividers, **4 voices**. The default.
   Note: the chromatic table is tuned for the 15 kHz/16-bit clocks, so in NORMAL
   every note actually sounds **two octaves above** its displayed name (the note
-  readout compensates and shows the real octave). High notes are coarsely tuned
-  (8-bit divider quantization).
+  readout compensates and shows the real octave). OCTAVE is capped at +0 here
+  (the 8-bit dividers can't tune higher).
 - **15 KHZ** — 15 kHz clock, 8-bit, 4 voices. Two octaves lower than NORMAL;
   roughly in tune (a touch flat at the top).
 - **16-BIT** — joins channel pairs (CH1+CH2, CH3+CH4) into 16-bit dividers
@@ -352,23 +360,27 @@ rest, a tie, or a drum. Each step is drawn with its own glyph: **♪** note,
 **Transport (console keys):**
 
 - **START** — play / stop.
-- **SELECT** — record arm.
+- **SELECT** — record arm (keeps the pattern).
+- **Shift+`<`** (the Atari CLEAR key) — wipe the pattern.
 
 **Recording — two modes:**
 
-- **Real-time record** — press **SELECT** alone. This clears the pattern, starts
-  the clock, and records the notes you play *in time* onto the steps under the
+- **Real-time record** — press **SELECT** alone. This starts the clock (from
+  step 0 if it was stopped; if the loop is already playing it punches in without
+  restarting it) and records the notes you play *in time* onto the steps under the
   play head (a one-step lead-in lets the first note land on step 0). Holding a
   note records it as one struck note followed by **ties** (so it sustains on
   playback instead of re-striking). While still armed, the loop keeps cycling
   and you can **overdub** on later passes: a newly *struck* note overwrites the
   step under the head, while a *held* note only fills rests (it never wipes a
   note already recorded). Press SELECT again to punch out (the loop keeps
-  playing). Note that **arming SELECT always clears the pattern** — you can't
-  re-arm to overdub a previous take; layer everything within one armed session.
+  playing). Arming **keeps** the existing pattern, so you can punch in again
+  later and layer more takes (melody first, drums on the next take, …). Press
+  **Shift+`<`** (CLEAR) to start over with an empty pattern.
 - **Step entry** — while armed, press **START** to *stop* the clock. Now each key
   you press writes **one step** and advances the write head, growing the loop
-  length. **Space** enters a **rest** step and **Backspace** deletes the last
+  length. The write head starts right after the existing steps (at step 0 for an
+  empty or full 16-step pattern). **Space** enters a **rest** step and **Backspace** deletes the last
   step (the hint line shows `SPACE=REST   BACKSPACE=UNDO`). (`REC` armed + clock
   stopped = step entry.)
 
@@ -391,8 +403,8 @@ along doesn't silence the pattern.
   during recording.
 
 Each step holds **one** value, so a drum hit on a note's step replaces that
-note. To combine melody and drums, tap `1` on the empty steps between notes in
-the same armed session (melody on one pass, drums on the next).
+note. To combine melody and drums, tap `1` on the empty steps between notes
+(melody on one take, drums on the next — re-arming keeps what you recorded).
 
 ### Presets (`PRESET`)
 
@@ -410,6 +422,15 @@ Presets store **all 18 sound parameters** (everything except the `PRESET` select
 itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / LEAD
 / ARP) is shown in place of a value, and a brief `SAVED` flash confirms a save.
 
+**Disk presets.** The bank lives in RAM, so it's lost at power-off. To keep it,
+select `PRESET` and press **Shift+S** to write all four slots to `D:SYNTH.PRE`
+(76 bytes: a `SYN1` header + 4 × 18 values), or **Shift+G** to read them back
+(the selected slot is applied at once). The PRESET cell flashes `WROTE`, `READ`
+or `ERROR`. Needs a DOS with a `D:` handler (e.g. boot DOS 2.5 and load the synth
+from it). With no DOS / no disk you get `ERROR` and the bank is untouched; a file
+without the `SYN1` header is refused, and every loaded value is clamped to its
+parameter's range. The sound pauses for the second or two the drive needs.
+
 ### On-screen readouts
 
 - **Note name** (top-right) — the note currently playing, e.g. `C 4`, reflecting
@@ -419,8 +440,13 @@ itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / 
   of waveform icons with the active one boxed; CLOCK shows the mode name; ARP
   MODE shows its number (0–3); PRESET shows the slot name.
 - **Hint line** (just above the keyboard) — context keys: `TAB=NEXT PAGE   OPTION=HOLD`
-  by default, `START=PLAY   SELECT=RECORD` on the Sequencer page,
-  `SPACE=REST   BACKSPACE=UNDO` in step entry, `RETURN=SAVE PRESET` on PRESET.
+  by default, `START=PLAY  SELECT=REC  SHIFT+<=CLEAR` on the Sequencer page,
+  `SPACE=REST   BACKSPACE=UNDO` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
+  on PRESET.
+- **Colour** — the screen has three colour bands (blue title, green panel, neutral
+  keyboard; set by a display-list interrupt). The focused parameter's label sits on
+  an orange bar and, on the Sequencer page, a blue bar marks the playing step —
+  both are player/missile graphics laid under the hi-res text.
 
 ---
 
@@ -433,7 +459,7 @@ itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / 
 - **Fat / chorus** — DETUNE 4–10: every note becomes a beating unison pair (2
   notes of polyphony). Low notes give the nicest slow chorus.
 - **Glide lead** — GLIDE 6–10; play legato lines and hear the pitch slide.
-- **Pad** — WAVEFORM PURE, slow ATTACK (6+) and RELEASE (8+), SUSTAIN high, a slow
+- **Pad** — WAVEFORM SQUARE, slow ATTACK (6+) and RELEASE (8+), SUSTAIN high, a slow
   LFO (low RATE, mid DEPTH), some DETUNE; hold with OPTION.
 - **Bright lead** — NORMAL clock, HP FILTER 6–10 to thin the lows (2-voice), a
   little LFO DEPTH. (HP FILTER and GLIDE don't work in 16-BIT.)
@@ -448,13 +474,14 @@ itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / 
 
 ### Frame loop (PAL, 50 Hz)
 
-Once per video frame the main loop runs, in order: wait for VBL → **mode sync**
+Once per video frame the main loop runs, in order: wait for VBL → PMG tick
+(focus bar / playhead position) → **mode sync**
 → clear the keyboard status latches (`SKRES` + `SKCTL`) → read keyboard → read
 console → read nav-keys (arrows / Tab / Return / Space / Backspace / letter
 shortcuts) → trigger voices → drum-key → input (panel) → preset tick → "SAVED"
 flash tick → **mode sync again** → LFO tick → arp tick → sequencer tick →
 drum-beat tick → **update sound** → drum tick → update display.
-`mode_sync` derives this frame's voice limits (2 voices in 16-bit; how many
+`mode_sync` caps OCTAVE at +0 in the 8-bit clock modes, derives this frame's voice limits (2 voices in 16-bit; how many
 voices a new note may use with DRUM / HP FILTER; unison on/off) and silences all
 voices on a CLOCK change. It runs again after the input handlers so the engine
 never runs a frame with stale limits — switching into 16-BIT used to run the
@@ -521,17 +548,22 @@ OPTION).
 
 ### Memory map (high level)
 
-- Code + tables: `$2000`–`$3B91`
+- Code + tables: `$2000`–`$3BB6` (full — new code goes in the high segment)
 - Display list + step glyphs + text + pitch tables (`chromatic`,
-  `chrom16_lo/hi`, BUZZ dead-divider bitmaps): `$3C00`–`$3F4F`
+  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3F8D`
 - Framebuffer: `$4000`–`$5FFF` (two LMS regions, FB1 `$4000` / FB2 `$5000`)
 - Line-address table: `$6000`–`$617F`
 - Preset bank: `$6180`–`$61C7` (4 × 18 bytes; it used to sit at `$0700`, inside
   DOS 2.x's FMS area)
-- Work variables: page 6 (`$0600`–`$06E6`; the LFO phase lives at `$0665`)
+- High segment: `$6200`–`$654A` — CLEAR key, disk presets (CIO, IOCB #1), 16-bit
+  dead-divider dodge, DLI + PMG colour
+- PM graphics: `$6800` (PMBASE, single-line; players 0–2 at `$6C00`–`$6EFF`)
+- Work variables: page 6 (`$0600`–`$06EB`; the LFO phase lives at `$0665`)
 
 `build.sh` runs a build-time memory check (`tools/memcheck.py`) that fails the
-build on segment overlaps or a display list crossing a 1 KB boundary.
+build on segment overlaps, code/data loaded into a runtime-only region
+(framebuffer, line table, preset bank, PM graphics) or a display list crossing
+a 1 KB boundary.
 
 ---
 
@@ -541,21 +573,21 @@ build on segment overlaps or a display list crossing a 1 KB boundary.
   chromatic table is tuned for the 15 kHz / 16-bit clocks). The on-screen note
   readout shows the real octave. Use **16-BIT** for accurate concert-pitch
   tuning.
-- **High notes in 8-bit modes are coarsely tuned** — the 8-bit divider can't
-  resolve a true semitone up high. 16-bit mode is in tune across the whole range.
+- **8-bit modes stop at OCTAVE +0** — above that the 8-bit divider can't
+  resolve a semitone. 16-bit mode is in tune across the whole range.
 - **POKEY "NOISE" is a periodic poly pattern, not white noise** (semi-tonal).
 - **16-bit mode is 2-voice** (channel pairs); NORMAL/15 kHz are 4-voice, minus
   the channels DRUM (3 voices) and HP FILTER (2 voices; 1 with DRUM) borrow.
 - **DETUNE halves the polyphony** — each note is a unison pair of voices.
 - **HP filter turns channels 3/4 into filter clocks** — notes use voices 0 and 1
   only (both filtered); with DRUM on it's mono; disabled in 16-bit.
-- **SQUARE and PURE currently sound the same** (both are POKEY pure-tone
-  distortions).
-- **BUZZ dead dividers.** POKEY's 4-bit poly goes silent whenever the channel
-  period is a multiple of its 15-clock cycle (in NORMAL mode that includes the
-  Q-key C at the default octave, AUDF 29). In NORMAL and 15 kHz modes the synth nudges BUZZ one AUDF step off
-  those dividers, so a few BUZZ notes sit very slightly flat. In 16-BIT mode this
-  is not handled.
+- **BUZZ / GRIT dead dividers.** A poly distortion goes silent (or turns into a
+  plain square) whenever the channel period is a multiple of the poly's length —
+  15 clocks for BUZZ, 31 for GRIT. In NORMAL mode that includes the Q-key C at
+  the default octave (AUDF 29) for BUZZ; in 16-BIT it hit BUZZ notes 3/15/27 and
+  GRIT note 33. In every clock mode the synth moves such a note one divider step
+  (8-bit: one AUDF step; 16-bit: N+1, inaudible), so a few BUZZ/GRIT notes sit
+  very slightly flat.
 - **VU meters move one level per frame** (ballistics), so they trail an instant
   attack by a few frames — this keeps the per-pixel meter drawing inside the
   frame budget.
