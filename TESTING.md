@@ -8,13 +8,15 @@ each layer works, **what tooling is available**, and how to extend it.
 
 ## The big picture
 
-There are three verification layers, run in this order:
+There are four verification layers (plus a CI workflow that runs layers 1 and
+4 — see "Continuous integration" below):
 
 | Layer | Tool | When | Needs emulator? | Checks |
 |---|---|---|---|---|
 | 1. Memory-map sanity | `tools/memcheck.py` | every build (wired into `build.sh`) | no | the binary can't corrupt itself at runtime |
 | 2. Behavioural harness (legacy, unmaintained) | `tools/verify_synth.py` | historical only | yes (headless) | 103 register/RAM/UI checks across 26 sections |
-| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 154 scenarios: real PCM sound analysis + frame-by-frame trajectories |
+| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 195 scenarios: real PCM sound analysis + frame-by-frame trajectories |
+| 4. Offline simulation | `tools/offline/check.py` | after every build (`./build.sh check`, ~10 s) | **no** | 47 checks of the shipping `synth.xex` on a built-in 6502 interpreter: order of POKEY writes inside a frame, true boot state, one check per recent feature (incl. the paddle knob), input fuzz with per-frame invariants |
 
 Plus one utility:
 
@@ -34,7 +36,8 @@ keyboard IRQ caused periodic clicks and a keyboard that stopped responding). But
 AltirraSDL's cooked-key bridge only releases an injected key to `KBCODE` while
 the keyboard IRQ is enabled (`IRQEN` bit 6). So `tools/synthtest` assembles its
 own test binary, **`synth_emu.xex` + `synth_emu.lst`**, with
-`mads synth.asm -d:EMU_KBD_IRQ=1` (keyboard IRQ on) and boots that. Its code
+`mads synth.asm -d:EMU_KBD_IRQ=1` (keyboard IRQ on) and boots that. (`synth.asm`
+includes the rest of the source from `src/*.asm`.) Its code
 layout is identical to the shipping build apart from that one immediate operand,
 and the matching listing keeps label addresses in sync. Both files are
 gitignored build products; **never ship `synth_emu.xex`** (the keyboard IRQ
@@ -62,6 +65,7 @@ Run from the repo root:
 
 ```sh
 ./build.sh                                 # assemble + memcheck (layer 1)
+./build.sh check                           # ... + the offline check (layer 4, ~10 s)
 python3 -m tools.synthtest.run             # layer 3: all scenarios (~11 min with audio)
 python3 -m tools.synthtest.run sequencer   # only groups matching "sequencer"
 python3 -m tools.synthtest.run --no-audio  # skip PCM capture (timeline only)
@@ -70,10 +74,9 @@ python3 tools/verify_synth.py              # layer 2: legacy, unmaintained (see 
 ```
 
 All test entry points exit non-zero on any failure (CI-friendly). Outputs land
-in `shots/` (screenshots, `emu.log`) and `shots/audio/` (captured WAVs). Note
-that `shots/` **is tracked in git** (only `*.log` files are ignored), so a test
-run shows the regenerated PNGs/WAVs as modified — don't commit that churn by
-accident.
+in `shots/` (screenshots, `emu.log`) and `shots/audio/` (captured WAVs). Both
+`shots/` and `synth.lst` are generated and **ignored by git**; only the release
+binary `synth.xex` is tracked.
 
 ---
 
@@ -89,7 +92,8 @@ scratch area and froze the synth). It checks:
 
 1. **No loaded segment sits inside a runtime-write region** — the regions the
    program overwrites after load: the 8 KB framebuffer (`clear_fb` zeroes
-   `FB1..FB1+$1FFF`) and the two 192-byte `linetab_lo/hi` tables.
+   `FB1..FB1+$1FFF`), the two 192-byte `linetab_lo/hi` tables, the preset bank
+   (4 × 21 bytes at `$6180`) and the PM graphics area.
 2. **Runtime-write regions don't overlap each other.**
 3. **Loaded XEX segments don't overlap each other.**
 4. **The ANTIC display list stays within one 1 KB block** (ANTIC's DL counter
@@ -100,7 +104,10 @@ scratch area and froze the synth). It checks:
    When you add a new array, add its size to the `SIZES` dict in `memcheck.py`.
 
 It always prints the resulting memory map (loaded ranges, runtime regions,
-dlist block) so you can eyeball the layout even on success.
+dlist block) so you can eyeball the layout even on success. The build currently
+has five loaded segments: the run address, main code + tables at `$2000`, the
+display list / text / pitch tables at `$3C00`, the high segment at `$6200` and
+the feature segment at `$7000`.
 
 ---
 
@@ -191,9 +198,14 @@ tools/synthtest/
 
 | Helper | Purpose |
 |---|---|
-| `get/set(name, idx)` | named work variables — the `VARS` dict is the single source of truth for the page-6 addresses (must match `synth.asm`) |
-| `get_param(i)` / `PARAM_VARS` | panel parameter by index, in visual order |
-| `label_addr(name)` | resolve any MADS label from `synth.lst`, so tests survive code moving between builds |
+| `A.<name>` | address / value of **any** label or equate, read from the test build's listing (`A.seq_voice`, `A.NPARAM`, `A.update_sound` …). There is no hand-kept address table any more: a variable that moves in the source moves in the tests too |
+| `get/set(name, idx)` | work variables by their short test names (`VARS[name]` resolves through `A`). `set("seq_timer", 1)` — the old "step on the next frame" poke — is translated to `fire_step()` |
+| `get_param(i)` / `PARAM_VARS` / `P(name)` | panel parameter by index, in visual order; `P("tempo")` gives a parameter's panel index by its test name |
+| `label_addr(name)` | the older spelling of `A.<name>` (same lookup) |
+| `fire_step()` | make the tempo clock tick on the next frame |
+| `wait_count_in()` | after SELECT arms from stopped: step frames until the one-bar count-in is over (raises if it never ends) |
+| `step_frames(tempo)` | frames per sequencer step at a TEMPO value = 750 / BPM (a float; steps fall on floor or floor + 1 frames) |
+| `settle_display()` | wait until the progressive redraw has caught up; **raises** if the panel never settles |
 | `pokey()/chan(n)/audctl()/nactive()` | POKEY **write-register state** via the bridge (never `peek($D2xx)` — see gotchas) |
 | `audio_state()` / `channel_freq_hz(v)` | decoded POKEY snapshot with the **actual audible Hz** the emulator is emitting per channel (ilmenit/AltirraSDL#71). For joined 16-bit pairs the audible Hz is reported on the high channel of the pair (ch2 / ch4); `channel_freq_hz()` resolves the join |
 | `play(key)` / `drain()` | cooked-key press with queue drain + key-down scan |
@@ -240,7 +252,8 @@ ripple), `fall_time`, `has_tone_at`/`spectral_peaks` (chord checks),
 **`notes.py`.** Predicts the frequency POKEY *should* emit: PAL clock maths
 (`f = clock / (2*(DIVIDER+1))` on the 64 kHz / 15 kHz / 1.79 MHz clocks),
 equal-temperament references, the `cents` error helper, and — crucially — the
-chromatic AUDF tables are **parsed out of `synth.asm` itself**, so the
+chromatic AUDF tables are **parsed out of the source itself** (`synth.asm` and
+the `src/*.asm` files it includes), so the
 predictions can never drift from the source of truth. `displayed_note(idx,
 mode)` mirrors `draw_note`'s labelling so "label == what you hear" is testable.
 Run `python3 -m tools.synthtest.notes` for a quick mode→pitch self-report.
@@ -253,10 +266,10 @@ A scenario that raises is recorded as a failure, not a crash of the run.
 
 ### Scenario catalogue (what is actually tested)
 
-Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — 154
+Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — 195
 scenarios, several hundred individual checks. Param/page coverage tracks the
-current 3-page layout (Page 1 Voice, Page 2 FX/Patch, Page 3 Sequencer) and the
-GLIDE/RHYTHM/ARPEGGIO names. By module:
+current 3-page layout (Page 1 Voice = params 0–11, Page 2 FX/Patch = 12–18,
+Page 3 Sequencer = 19–21) and the GLIDE/RHYTHM/ARPEGGIO names. By module:
 
 **`bridge.py` — the AltirraBridge contract this framework depends on:**
 `AUDIO_STATE` schema (top-level flags, 4 channels, all expected per-channel
@@ -296,10 +309,12 @@ silence the note and corrupt voice RAM).
 **`sequencer.py`:** START transport; arming SELECT keeps the pattern and
 starts the clock; a 16-step pattern visits all steps and triggers each note;
 step-entry recording grows the loop length; playback wraps within the
-*recorded* length; real-time record (SELECT): lead-in lands on step 0, a held
+*recorded* length; real-time record (SELECT): after the one-bar count-in a note
+struck in the last count-in step lands on step 0, a held
 note records as one strike + `$FE` ties; existing notes keep playing while armed
 and a later pass overdubs without erasing them (within one armed session); a
-tapped `'1'` records a `$FD` drum step (a held `'1'` is one hit, not ties); rest
+tapped `'1'` records a drum-**lane** step and leaves the note lane alone (a held
+`'1'` is one hit, not ties); rest
 steps release the note; ties play back as one sustained note with no re-attack
 blips (timeline); step-grid glyphs and the play-head marker; a recorded pattern
 (melody, held note, drums) is audibly played back (PCM), and an armed-but-empty
@@ -318,9 +333,10 @@ toward the target; higher GLIDE = slower glide (frames-to-target); GLIDE 0 =
 instant, polyphonic.
 
 **`drum.py`:** param default/clamp/nav/label (DRUM and RHYTHM live on page 3,
-the Sequencer page); `$FD` sequencer step fires a channel-4 hit; the `'1'` key
-fires a live hit (and does nothing with DRUM off); drum steps record into the
-pattern and fire on playback (drum lane); with DRUM on, melody notes never take
+the Sequencer page); an old-style `$FD` step in the note lane still fires a
+channel-4 hit; the `'1'` key fires a live hit (and does nothing with DRUM off);
+in step entry a drum key records a drum-lane step (a rest in the note lane) that
+fires on playback; with DRUM on, melody notes never take
 voice 3 (channel 4 is reserved); RHYTHM param + free-running auto-beat
 (more frequent at higher values, off at 0); the hit decays monotonically from
 ~15 to silence at the fixed noise
@@ -338,8 +354,8 @@ the centroid rises; higher HPF = brighter; cleanly disabled in 16-bit mode
 (channel 3 is a joined pair there).
 
 **`presets.py`:** PRESET param; selecting each slot live-loads its factory
-patch (values verified against `synth.asm`'s factory bank); the 4 factory
-patches are distinct 18-param signatures; FIRE saves the current sound into
+patch (values verified against the source's factory bank); the 4 factory
+patches are distinct signatures; FIRE saves the current sound into
 the slot and survives a switch-away-and-back; presets are acoustically
 different (INIT's plain tone vs LEAD's high-passed square — a flatness gap).
 
@@ -371,15 +387,17 @@ identity (SQUARE odd-dominant, GRIT ≠ SQUARE, BUZZ/NOISE poly distortions).
 
 **`timing.py` — the synth plays at the tempo we designed:** sequencer
 inter-onset interval measured **from the rendered audio** matches
-`(16-tempo)*2+2` frames per step at two tempos (and in the right ratio); the
-exact frame count is pinned deterministically at tempo 0/8/15; arp steps every
-`16-arp_rate` frames exactly; the RHYTHM auto-beat hits every `(16-RHYTHM)` tempo
-beats exactly.
+`step_frames(tempo)` = 750 / BPM frames per step at two tempos (and in the right
+ratio); the step interval is checked against 750 / BPM on the frame timeline;
+arp steps every `16-arp_rate` frames exactly; the RHYTHM auto-beat hits every
+`(16-RHYTHM)` steps of the tempo clock.
 
 **`workflow.py` — end-to-end user flows with checkpoints:** record a melody →
 play it back → exact pitches re-trigger; one pattern mixing melody + a drum
-step plays both; full 18-param preset round-trip (save, perturb everything,
-reload — all 18 saved params restore; the PRESET selector itself is not stored); every
+step plays both; preset round-trip (save, perturb, reload — the saved params
+restore; the PRESET selector itself is not stored; the scenario still sets the
+18 panel indices 0–14 and 16–18, so of the 21 saved params TEMPO / DRUM / RHYTHM
+at 19–21 are not part of its signature); every
 factory preset renders an audible sustained sound (regression net); **capture
 determinism** — the same patch captured twice gives the same pitch/RMS/centroid
 within documented tolerances, so quantitative checks aren't chasing tap noise;
@@ -419,7 +437,7 @@ the bridge has no `<` key, so the test briefly points the key compare at J);
 OCTAVE is capped at +0 in NORMAL/15 KHZ but not 16-BIT (P3); disk save/load with
 no `D:` device flashes `ERROR`, leaves the bank alone and restores POKMSK (P5); a
 full disk round trip in a **private** emulator with the Altirra host device
-installed as `D:` (`fakedisk`) — file is `SYN1` + the 72-byte bank, a scribbled
+installed as `D:` (`fakedisk`) — file is `SYN2` + the 84-byte bank, a scribbled
 bank comes back (P5); DLI bits on scanlines 7/123, player DMA + priority, the focus
 bar's position/width per label, and the playhead tracking `seq_pos` (P6).
 
@@ -448,7 +466,78 @@ last, 14 scenarios:**
   ~8 minutes).
 
 Display tests must call `s.settle_display()` before reading the screen: page
-changes now draw progressively over several frames.
+changes now draw progressively over several frames. It raises a `HarnessError`
+if the panel never finishes redrawing.
+
+**`review3.py` — the third deep review (`docs/DEEP_REVIEW_2026-11c.md`), registered
+last, 8 scenarios:**
+* T1: **re-boots the emulator**, checks the boot defaults with nothing poked, then
+  reaches step entry with the real console keys (SELECT, START) and checks that
+  three notes make a 3-step loop and Backspace empties it again.
+* T2 / T3: HP FILTER or DRUM switched on under a held note moves the note to a
+  free voice; the sequencer's note is released; both filter clocks carry the cutoff.
+* T4: a ringing drum hit is the only writer of channel 4 (checked by freezing
+  `drum_tick` and seeing that `AUDC4` keeps its value); DRUM off mid-hit silences
+  the channel in the same frame.
+* T5: a play head past the loop end wraps.
+* T6: an overrunning pass does not also waste the next frame (the main loop's
+  `jsr update_display` is detoured through a ~1.3-frame delay).
+* T7: the three pitch tables against equal temperament; the three dead-divider
+  bitmaps against the poly-period rule.
+* T8: DECAY timing.
+
+**`features.py` — the features added after the third review (`docs/ROADMAP.md`),
+registered last (after `review3`), 10 scenarios:**
+* F1: TEMPO is a BPM clock — `bpm_tab` runs 30…200 BPM (110 at the default 8)
+  and the number of steps played in 7.5 s is BPM / 2 (a step = a sixteenth note).
+* F2: SELECT from stopped counts in one bar with clicks; the metronome clicks
+  while armed.
+* F3: real-time recording lands a note on the **nearest** step.
+* F4: the drum lane — a step holds a note **and** a drum; old `$FD` steps in the
+  note lane still play.
+* F5: the three drum sounds — snare (`1`), kick (`4`), hat (`8`).
+* F6: LFO SHAPE and LFO DEST.
+* F7: PITCH ENV — a new note starts sharp and falls onto pitch.
+* F8: unshifted `<` / `>` step OCTAVE; the NOTE field shows what sounds.
+* F9: the envelope picture on the Voice page; the focus bar waits for its label.
+* F10: a `SYN1` preset file (18 params a slot) loads into the 21-param bank.
+
+The paddle knob cannot be driven through the emulator bridge; it is covered by
+the offline check below.
+
+### Offline simulation (`tools/offline/`)
+
+`python3 tools/offline/check.py [--seeds N] [--frames N]` runs the **shipping**
+`synth.xex` (not the test build) on `sim6502.py`, a small 6502 interpreter with
+the keyboard, console and joystick reads fed from Python. No emulator, ~10 s.
+
+It exists because the emulator bridge shows POKEY's registers only at a frame
+boundary. Two routines writing the same register inside one frame (the voice
+loop and the drum, the voice loop and the filter clock) are invisible there;
+the simulation logs every write with a cycle stamp. `./build.sh check` runs it
+right after the build. It makes 47 checks:
+* boot state and step entry from boot;
+* HP FILTER / DRUM switched on under a sounding note;
+* a 96-combination survey: no audio register takes two values in one frame, no
+  write to any other POKEY register;
+* one check (or a few) per recent feature: steps per 15 s == BPM at several
+  TEMPO values; the count-in (4 clicks, nothing recorded) and the console-speaker
+  click itself (toggles `CONSOL` bit 3, parks it at 8, bits 0–2 always 0); the
+  metronome while armed and its silence when disarmed; nearest-step recording;
+  the drum lane in step entry, Backspace and playback; the three drum sounds and
+  the old `$FD` note-lane step; LFO DEST (PITCH / VOLUME / FILTER) and LFO SHAPE
+  (SQUARE / RAMP / RANDOM); PITCH ENV; the **paddle knob** (no paddle / jitter
+  leaves the value alone, full right = maximum, full left = 0, each parameter's
+  range respected); the `<` / `>` octave keys; the `SYN1` → 21-param spread; the
+  envelope picture; the NOTE field; the focus bar waiting for its label;
+* an input fuzz (keys, Shift shortcuts, arrows, console, joystick) with
+  invariants every frame: ranges, timers never 0, AUDCTL and filter clocks
+  exact, a held key audible on a channel it owns, silence after release, a level
+  stack, and (with the display code running) no write outside the RAM the
+  program owns.
+
+It models the CPU and RAM only, so it says what the program writes, not how the
+chips respond. Chip behaviour stays with the emulator suite and the real machine.
 
 **`fuzz.py` — chaos fuzzer (not part of `run`).**
 `python3 -m tools.synthtest.fuzz --seed N --steps N` drives random real input and
@@ -469,6 +558,16 @@ path — every combo must stay audible and non-collapsing; specific stacks
 ≥2 of its 3 tones); and the timeline no-collapse guard over stacked effects,
 which runs even without audio support.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` (GitHub Actions, on push and pull request) builds the
+MADS assembler from source, runs `./build.sh check` (assemble + memcheck + the
+offline check) and then checks with `git diff --exit-code -- synth.xex` that the
+committed `synth.xex` matches the source. It does not run the emulator suite
+(`tools/synthtest` needs the patched AltirraSDL build and is run locally).
+**The workflow has not been run yet**, so treat it as untested until its first
+green run.
+
 ### Test-technique cheatsheet (how scenarios drive the synth)
 
 These are the load-bearing tricks; reuse them rather than reinventing:
@@ -481,6 +580,13 @@ These are the load-bearing tricks; reuse them rather than reinventing:
 * **Deterministic starts** — `reset_voices()` before key-driven tests; idle all
   voices and zero the LFO phase+offset (`$0665`/`$0668`) before pitch
   measurements (a residual LFO offset decays only slowly and skews AUDF).
+* **Sequencer clock** — the tempo clock is a phase accumulator, not a frame
+  counter: use `s.fire_step()` to make it tick on the next frame (old scenarios'
+  `s.set("seq_timer", 1)` is translated to it), `s.step_frames(tempo)` for the
+  expected step length, and `s.wait_count_in()` after arming with SELECT from
+  stopped (the first 16 steps are the count-in and play/record nothing).
+* **Addresses** — use `A.<label>` and `P("<param>")` rather than literal
+  addresses or panel indices.
 * **Clock-mode pokes** — set both `clock15` *and* `prev_clkm` (`$0689`): equal
   values suppress the engine's mode-change voice reset; unequal force it.
   Tests use each deliberately.
@@ -504,9 +610,11 @@ These are the load-bearing tricks; reuse them rather than reinventing:
    HPF, porta, pedal, LFO incl. `$0665`/`$0668`), restore clock mode, stop the
    sequencer. Scenarios share one booted emulator; leaked state is the #1
    source of flaky downstream failures.
-4. If the feature adds RAM variables: add them to `VARS` (and `PARAM_VARS` if
-   it's a panel param) in `harness.py`, and to `memcheck.py`'s `SIZES` if it's
-   an array.
+4. If the feature adds RAM variables: nothing to register — `A.<name>` reads
+   them from the listing. Add a short name to `_VAR_SYMS` in `harness.py` only
+   if you want `s.get()/s.set()` to know it, add a panel param to `PARAM_VARS`
+   (in panel order), and add an array to `memcheck.py`'s `SIZES`. Consider an
+   emulator-free check in `tools/offline/check.py` as well.
 5. Run just your group while iterating: `python3 -m tools.synthtest.run mymodule`.
 
 ### Known gotchas (verified the hard way)
@@ -522,9 +630,13 @@ These are the load-bearing tricks; reuse them rather than reinventing:
   for the regression coverage; with the fix this no longer constrains test
   ordering.)
 * **Headless AltirraSDL ignores SIGTERM** — the harness uses `kill()`.
+* **GPU driver crash at emulator start-up** — the emulator creates a Vulkan
+  renderer even when headless. If it exits at start-up (seen: a crash inside the
+  desktop GPU driver), the harness retries once with Mesa's software Vulkan
+  driver (`VK_LOADER_DRIVERS_SELECT=*lvp*`); the tests need no GPU.
 * **AUDIO_RECORD truncation** — see capture hygiene above.
-* **MADS listing as symbol table** — `label_addr()`/`memcheck` parse
-  `synth.lst`; if a label is missing, check it's a column-0 label (EQUs and
+* **MADS listing as symbol table** — `A.<name>`/`label_addr()` parse
+  `synth_emu.lst` and `memcheck` parses `synth.lst`; if a label is missing, check it's a column-0 label (EQUs and
   labels have different listing formats — `memcheck.py` handles both).
 
 ### The emulator side of AUDIO_RECORD

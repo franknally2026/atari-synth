@@ -6,29 +6,47 @@ checks engine/UI invariants EVERY frame. Deterministic per seed.
 
 Invariants (any violation is printed with the recent action log):
   code       loaded code/tables unchanged (checksum, every 32 frames)
-  params     every param <= its max; cur_param <= 18; page <= 2
-  voices     level <= 15 and <= VOLUME; note index <= 64; gates in range
-             (16-BIT: gates / levels only on voices 0-1)
+  params     every param <= its max; cur_param < NPARAM; page <= 2
+  voices     level <= 15; note index <= 64; gates in range (16-BIT: gates /
+             levels only on voices 0-1); 8-bit: no note on a channel the HP
+             filter or the drum owns
   seq        seq_len <= 16, seq_pos < loop length, wpos < 16, step values valid
   pokey      SKCTL == 3 (keyboard scan alive), IRQEN == test-build value,
-             AUDCTL == the mode's table value (+ HPF bits only in 8-bit)
-  stack      S never below $A0 (deep recursion / stack leak)
+             AUDCTL == the mode's table value + the exact HPF bits
+  stack      S never below $E0 (deep recursion / stack leak)
   pmg        focus bar follows cur_param once its page is shown
   quiesce    every 150 steps: release everything, stop the transport, and
              after the longest release all voices must be silent (stuck notes)
   overrun    main loop not back in wait_vbl at a frame boundary outside a
              page redraw (reported as a count + where, not a hard failure)
 """
+from .harness import A  # addresses/constants from the listing
 import random
 import sys
 import collections
 
 from .harness import Synth, VARS, PARAM_VARS
 
-NOTE_KEYS = list("QWERTYUIOP2356790") + ["1"]
-SHIFT_KEYS = list("WOLRAPTDH") + ["S", "G", "J"]
-PLAIN_SHORT = list("VCLKDSANHG")
-PMAX = [3, 15, 4, 2, 15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 15, 3, 15, 15, 15]
+NOTE_KEYS = list("QWERTYUIOP2356790") + ["1", "4", "8"]
+SHIFT_KEYS = list("WOLRAPTDHEI") + ["S", "G", "J"]
+PLAIN_SHORT = list("VCLKDSANHGF")
+PMAX = [3, 15, 4, 2, 15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 15, 3, 2, 3, 15, 15, 15, 15]
+
+
+def _xex_segments():
+    """(start, end) of every loaded segment of the test binary."""
+    from .harness import XEX
+    d = open(XEX, "rb").read()
+    i, out = 0, []
+    while i + 4 <= len(d):
+        w = d[i] | (d[i + 1] << 8)
+        if w == 0xFFFF:
+            i += 2
+            continue
+        e = d[i + 2] | (d[i + 3] << 8)
+        out.append((w, e))
+        i += 4 + e - w + 1
+    return out
 
 
 class Fuzz:
@@ -43,10 +61,15 @@ class Fuzz:
         self.frames = 0
         L = Synth.label_addr
         self.wv = L("wait_vbl")
-        self.segs = [(0x2000, L("octave_base") - 0x2000),       # code
-                     (L("octave_base"), 0x3BB0 - L("octave_base")),
-                     (0x3C00, 0x0380),                            # dlist + tables
-                     (0x6200, L("disk_close") + 10 - 0x6200)]     # high-segment code
+        # every LOADED byte (from the XEX segment table), minus disk_buf, which
+        # the disk routines rewrite; plus linetab, built once at boot
+        self.segs = []
+        for a, b in _xex_segments():
+            if a == 0x02E0:
+                continue
+            b = min(b, L("disk_buf") - 1) if a <= L("disk_buf") <= b else b
+            self.segs.append((a, b - a + 1))
+        self.segs.append((0x6000, 0x180))
         self.sum0 = self._codesum()
         self.min_s = 0xFF
         self.irqen = None
@@ -80,7 +103,7 @@ class Fuzz:
             v = g(nm)
             if v > PMAX[i]:
                 self.fail("param out of range", f"{nm}={v} max {PMAX[i]}")
-        if g("curparam") > 18:
+        if g("curparam") >= A.NPARAM:
             self.fail("cur_param out of range", str(g("curparam")))
         if g("page") > 2:
             self.fail("page out of range", str(g("page")))
@@ -98,9 +121,17 @@ class Fuzz:
             if clk == 2 and v >= 2 and lv and g("clock_mode") == 2:
                 self.fail("16-BIT: voice 2/3 active", f"v{v} level {lv}")
         held, seqv = g("held"), p6[0xDD]
+        r = s.a.regs()
+        self.in_wait = self.wv <= int(r["PC"].lstrip("$"), 16) <= self.wv + 7
         for nm, gv in (("held_voice", held), ("seq_voice", seqv)):
-            if gv != 0xFF and gv > 3:
+            if gv != 0xFF and gv > (1 if g("clock_mode") == 2 and clk == 2 else 3):
                 self.fail(f"{nm} out of range", hex(gv))
+        # 8-bit: no note may sit on a channel the HP filter / drum owns (review 3)
+        if clk < 2 and g("clock_mode") < 2 and self.in_wait:
+            if g("hpf_cut") and g("vlevel", 2):
+                self.fail("voice 2 active on the HPF clock channel", str(g("vlevel", 2)))
+            if (g("hpf_cut") or g("drum_dec")) and g("vlevel", 3):
+                self.fail("voice 3 active on the HPF/drum channel", str(g("vlevel", 3)))
         # sequencer
         ln, pos, wp = g("seq_len"), g("seq_pos"), g("seq_wpos")
         if ln > 16:
@@ -118,7 +149,7 @@ class Fuzz:
         sp = int(r["S"].lstrip("$"), 16)
         pc = int(r["PC"].lstrip("$"), 16)
         self.min_s = min(self.min_s, sp)
-        if sp < 0xA0:
+        if sp < 0xE0:
             self.fail("stack low", hex(sp))
         if not (self.wv <= pc <= self.wv + 7):
             self.overruns[f"{pc & 0xFFC0:04X}"] += 1
@@ -138,7 +169,9 @@ class Fuzz:
         if pc == self.wv or self.wv <= pc <= self.wv + 7:
             want = {0: 0x00, 1: 0x01, 2: 0x78}[g("clock_mode")]
             au = pk.get("AUDCTL", 0)
-            if (au & ~0x06) != want or (g("clock_mode") == 2 and au & 0x06):
+            if g("clock_mode") < 2 and g("hpf_cut"):      # HPF bits are exact too
+                want |= 0x04 | (0 if g("drum_dec") else 0x02)
+            if au != want:
                 self.fail("AUDCTL mismatch", f"{au:#x} clock {g('clock_mode')}")
         # code integrity
         if self.frames % 32 == 0 and self._codesum() != self.sum0:
@@ -177,7 +210,7 @@ class Fuzz:
             else:
                 s.consol(**{c: True})
         else:
-            i = r.randrange(19)
+            i = r.randrange(A.NPARAM)
             if i == 15:
                 i = 3
             v = r.randint(0, PMAX[i])
@@ -196,11 +229,11 @@ class Fuzz:
         # it run dry first so a stale key can't look like a stuck note
         for _ in range(120):
             self.frame(1)
-            if s.get("note_idx") == 0xFF and s.peek(0x06CF) == 0xFF:
+            if s.get("note_idx") == 0xFF and s.peek(A.nav_prev) == 0xFF:
                 q = 0
                 for _ in range(12):
                     self.frame(1)
-                    q += s.get("note_idx") != 0xFF or s.peek(0x06CF) != 0xFF
+                    q += s.get("note_idx") != 0xFF or s.peek(A.nav_prev) != 0xFF
                 if not q:
                     break
         self.frame(3)
@@ -232,7 +265,7 @@ class Fuzz:
             late = False
             for _ in range(60):
                 self.frame(1)
-                if s.get("note_idx") != 0xFF or s.peek(0x06CF) != 0xFF:
+                if s.get("note_idx") != 0xFF or s.peek(A.nav_prev) != 0xFF:
                     late = True
             if not late:
                 break
@@ -245,9 +278,9 @@ class Fuzz:
             self.fail("STUCK CHANNEL (POKEY volume)", f"AUDC vols {vols}")
         if s.get("clock15") < 2 and s.get("octave") > 2:
             self.fail("octave above +0 in 8-bit mode", str(s.get("octave")))
-        pm = s.peek(0x06E8)
+        pm = s.peek(A.pm_prevp)
         cp, pg = s.get("curparam"), s.get("page")
-        ppg = 0 if cp < 12 else (1 if cp < 16 else 2)
+        ppg = 0 if cp < 12 else (1 if cp < A.PG2BASE else 2)
         if ppg == pg and pm != cp:
             self.fail("PMG focus bar not on cur_param", f"bar {pm} cur {cp}")
 

@@ -5,9 +5,10 @@ patterns.
 Also regression-tests the TEMPO joystick-adjust fix: param_lo/hi used to omit
 TEMPO so apply_adjust ran off the end of the table; adding ARPMODE fixed that.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp, notes
 
-ARP_MODE = 0x06B5
+ARP_MODE = A.arp_mode
 MODES = {
     0: ("UP",    [24, 28, 31, 36]),   # major arp up
     1: ("DOWN",  [36, 31, 28, 24]),   # major arp down
@@ -57,7 +58,7 @@ def arpmode_patterns(s, rep):
     """Each mode triggers its notes in the right ORDER (not just the right set —
     UP and DOWN share a note set but differ in direction)."""
     rep.section("arpmode: each mode's pattern (ordered)")
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     s.set("octave", 2); s.set("volume", 13); s.set("sus", 10)
     s.set("atk", 0); s.set("rel", 1)
     for mode, (name, expect) in MODES.items():
@@ -82,7 +83,7 @@ def arpmode_acoustic(s, rep):
     """ACOUSTIC: the modes actually SOUND different — MINOR's pitch set differs
     from UP's (the minor third), and OCT sounds just two pitches."""
     rep.section("arpmode: modes sound distinct (PCM)")
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     s.set("octave", 1); s.set("volume", 13); s.set("sus", 12)
     s.set("atk", 0); s.set("dec", 0); s.set("rel", 1); s.set("lfod", 0); s.set("detune", 0)
 
@@ -115,7 +116,7 @@ def tempo_adjust_fixed(s, rep):
     param_lo/hi used to omit TEMPO, so apply_adjust read off the end of the table
     and adjusting TEMPO wrote stray RAM instead of changing it."""
     rep.section("regression: TEMPO joystick adjust (param_lo/hi off-by-one)")
-    s.set("curparam", 16); s.frame(6); s.set("tempo", 8); s.frame(2)
+    s.set("curparam", A.PG2BASE); s.frame(6); s.set("tempo", 8); s.frame(2)
     s.joy(0, "right"); s.frame(40); s.joy(0, "centre"); s.frame(2)
     hi = s.get("tempo")
     s.joy(0, "left"); s.frame(110); s.joy(0, "centre"); s.frame(2)

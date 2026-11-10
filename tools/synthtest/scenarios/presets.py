@@ -1,5 +1,5 @@
 """Presets — comprehensive coverage of the PRESET parameter (index 15, FX/PATCH
-screen / page 1). 4 patch slots hold all 18 sound params (everything except the
+screen / page 1). 4 patch slots hold all 21 sound params (everything except the
 PRESET selector itself); selecting a slot with the PRESET knob LOADS it live, and
 pressing FIRE while PRESET is selected SAVES the current sound into the slot. The
 bank is seeded with 4 factory patches at boot.
@@ -7,12 +7,13 @@ bank is seeded with 4 factory patches at boot.
 NB: after a page change the panel takes a few frames to settle, so the checks
 allow short settle windows.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp
 
-PRESET = 0x06C5
+PRESET = A.preset_slot
 BANK = 0x6180
 PRESET_IDX = 15         # PRESET param's index (skipped by save/load)
-NSAVE = 18              # saved params per slot = all 19 except PRESET
+NSAVE = A.NSAVE         # saved params per slot = all except PRESET
 # bank stores params in index order, skipping PRESET(15): detune(idx12) -> bank pos 12
 DETUNE_BANK = 12
 # factory patches (only the non-default params per slot) — must match preset_factory
@@ -60,7 +61,7 @@ def preset_factory_distinct(s, rep):
     for slot in range(4):
         _load_slot(s, slot)
         # full saved patch = all params except the PRESET selector itself
-        sigs.append(tuple(s.get_param(i) for i in range(19) if i != PRESET_IDX))
+        sigs.append(tuple(s.get_param(i) for i in range(A.NSAVE + 1) if i != PRESET_IDX))
     rep.check("4 factory patches are distinct", len(set(sigs)) == 4,
               f"{len(set(sigs))} unique of 4")
     s.poke(PRESET, 0)

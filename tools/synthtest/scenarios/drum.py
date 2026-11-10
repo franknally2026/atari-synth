@@ -6,30 +6,32 @@ managed by its own subsystem (drum_tick) that overrides channel 4 while a hit
 rings and frees it (back to voice 3) when done. DRUM = 0 disables it. 8-bit
 clock modes only.
 """
+from ..harness import A, P  # addresses/constants from the listing
 from .. import dsp, notes
 from ..harness import PH_SUSTAIN
 
-DRUM = 0x06BD            # DRUM param (decay length; 0 = off)
-DRUM_LEVEL = 0x06BE
-DRUM_TIMER = 0x06BF
+DRUM = A.drum_dec            # DRUM param (decay length; 0 = off)
+DRUM_LEVEL = A.drum_level
+DRUM_TIMER = A.drum_timer
 
 
 def _hit(s, decay):
     """Simulate a drum strike (what drum_hit does), deterministically."""
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     s.poke(DRUM, decay)
     s.poke(DRUM_LEVEL, 15); s.poke(DRUM_TIMER, decay)
 
 
 def drum_param(s, rep):
     rep.section("drum: parameter (default / clamp / nav / label)")
-    rep.check("DRUM defaults to 0 (off)", s.get_param(17) == 0, s.get_param(17))
-    s.set("curparam", 17); s.settle_display()
+    DP = P("drum_dec")
+    rep.check("DRUM defaults to 0 (off)", s.get_param(DP) == 0, s.get_param(DP))
+    s.set("curparam", A.PG2BASE + 1); s.settle_display()
     rep.check("nav to DRUM -> sequencer screen (page 2)", s.get("page") == 2, s.get("page"))
     s.joy(0, "right"); s.frame(100); s.joy(0, "centre"); s.frame(2)
-    hi = s.get_param(17)
+    hi = s.get_param(DP)
     s.joy(0, "left"); s.frame(130); s.joy(0, "centre"); s.frame(2)
-    lo = s.get_param(17)
+    lo = s.get_param(DP)
     rep.check("DRUM clamps 15 / 0", hi == 15 and lo == 0, f"hi={hi} lo={lo}")
     # 'DRUM' on the sequencer screen, row0 right (col 21, scan 16). 'D' (col21) is the
     # Shift+D shortcut char (opposite-video when focused), so check 'R' at col 22.
@@ -41,11 +43,11 @@ def drum_param(s, rep):
 def drum_seq_trigger(s, rep):
     """A $FD sequencer step fires a drum hit on channel 4."""
     rep.section("drum: $FD sequencer step triggers a hit")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.poke(DRUM, 10)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.poke(DRUM, 10)
     for i in range(16):
         s.set("seq_notes", 0xFF, i)
     s.set("seq_notes", 0xFD, 0)
-    s.set("seq_len", 16); s.set("tempo", 2); s.set("seq_rec", 0)
+    s.set("seq_len", 16); s.set("tempo", 0); s.set("seq_rec", 0)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
     peak = 0
     for _ in range(16):     # generous window: the hit's fire-frame shifts with the
@@ -90,7 +92,7 @@ def drum_off(s, rep):
     s.poke(DRUM, 0); s.poke(DRUM_LEVEL, 0); s.frame(2)
     for i in range(16):
         s.set("seq_notes", 0xFF, i)
-    s.set("seq_notes", 0xFD, 0); s.set("seq_len", 16); s.set("tempo", 2)
+    s.set("seq_notes", 0xFD, 0); s.set("seq_len", 16); s.set("tempo", 0)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
     hit = 0
     for _ in range(6):
@@ -160,7 +162,7 @@ def drum_reserves_voice3(s, rep):
     rep.section("drum: voice 3 (channel 4) reserved for the drum when enabled")
     def voices(drum_on):
         with s.frozen("read_keyboard"):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 12)
             s.set("atk", 0); s.set("sus", 14); s.set("rel", 8)
             for fx in ("porta_rate", "detune", "hpf_cut", "arp", "drum_beat", "lfod"):
                 s.set(fx, 0)                   # (each would legitimately limit voices)
@@ -185,7 +187,7 @@ def drum_coexists_with_melody(s, rep):
     rings."""
     rep.section("drum: coexists with melodic voices")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("wave", 0); s.set("volume", 12); s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0)
         for fx in ("porta_rate", "hpf_cut", "arp", "drum_beat"):
             s.set(fx, 0)                       # glide would retune ch1, HPF filter it
@@ -204,7 +206,7 @@ def drum_coexists_with_melody(s, rep):
     s.poke(DRUM, 0); s.poke(DRUM_LEVEL, 0)
 
 
-RHYTHM = 0x06C9
+RHYTHM = A.drum_beat
 
 
 def drum_key_fires(s, rep):
@@ -212,7 +214,7 @@ def drum_key_fires(s, rep):
     (deterministic via poke + read_keyboard frozen). With DRUM off, it does
     nothing."""
     rep.section("drum: '1' key ($FD drum note) fires a live hit")
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     with s.frozen("read_keyboard"):
         s.poke(DRUM, 8); s.poke(DRUM_LEVEL, 0); s.set("note_idx", 0xFF); s.frame(2)
         s.set("note_idx", 0xFD); s.frame(2)         # 'press 1'
@@ -239,10 +241,12 @@ def drum_lane_record(s, rep):
         for n in (5, 0xFD, 7):
             s.set("note_idx", n); s.frame(3); s.set("note_idx", 0xFF); s.frame(3)
         steps = [s.get("seq_notes", i) for i in range(3)]
-        rep.check("drum-key press records a $FD drum step", steps == [5, 0xFD, 7], steps)
+        lane = s.peek(A.seq_drum, 3)
+        rep.check("drum-key press records a drum-LANE step (a rest in the note lane)",
+                  steps == [5, 0xFF, 7] and lane == [0, 1, 0], f"notes={steps} lane={lane}")
         s.set("seq_rec", 0)
     # play it back: the $FD step must fire the drum on channel 4
-    s.poke(DRUM, 8); s.set("seq_len", 3); s.set("tempo", 12)
+    s.poke(DRUM, 8); s.set("seq_len", 3); s.set("tempo", 4)
     s.set("seq_pos", 1); s.set("seq_timer", 1); s.set("seq_play", 1)   # step 1 = drum
     peak = 0
     for _ in range(6):
@@ -253,16 +257,16 @@ def drum_lane_record(s, rep):
 
 def drumbeat_param(s, rep):
     rep.section("rhythm: RHYTHM parameter (sequencer screen)")
-    rep.check("RHYTHM defaults to 0", s.get_param(18) == 0, s.get_param(18))
-    s.set("curparam", 18); s.settle_display()
+    rep.check("RHYTHM defaults to 0", s.get_param(A.PG2BASE + 2) == 0, s.get_param(A.PG2BASE + 2))
+    s.set("curparam", A.PG2BASE + 2); s.settle_display()
     rep.check("nav to RHYTHM -> sequencer screen (page 2)", s.get("page") == 2, s.get("page"))
     # 'RHYTHM' on the sequencer screen, row1 left (col 1, scan 36): 'R' = $32
     rep.check("RHYTHM label renders on the sequencer screen",
               s.cell(1, 36) == s.glyph(0x32, inv=True), "no R")
     s.joy(0, "right"); s.frame(100); s.joy(0, "centre"); s.frame(2)
-    hi = s.get_param(18)
+    hi = s.get_param(A.PG2BASE + 2)
     s.joy(0, "left"); s.frame(130); s.joy(0, "centre"); s.frame(2)
-    lo = s.get_param(18)
+    lo = s.get_param(A.PG2BASE + 2)
     rep.check("RHYTHM clamps 15 / 0", hi == 15 and lo == 0, f"hi={hi} lo={lo}")
     s.poke(RHYTHM, 0); s.set("curparam", 0); s.frame(6)
 
@@ -272,9 +276,10 @@ def auto_beat(s, rep):
     to start the sequencer). Higher RHYTHM = more frequent; 0 = off."""
     rep.section("rhythm: auto drum-machine pulse")
     def hits(rhythm, frames=80):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.poke(DRUM, 6); s.set("tempo", 13)
+        # tempo 4 = 70 BPM: ~10.7 frames a step, so a DRUM-6 hit dips before the next
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.poke(DRUM, 6); s.set("tempo", 4)
         s.poke(DRUM_LEVEL, 0); s.poke(RHYTHM, rhythm)
-        s.poke(0x06CA, 1); s.poke(0x06CB, 1)        # dbeat_timer, dbeat_cnt
+        s.fire_step(); s.poke(A.dbeat_cnt, 1)
         n, prev = 0, 0
         for _ in range(frames):
             s.frame(1); c4 = s.chan(4)[1] & 0x0F

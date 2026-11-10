@@ -6,11 +6,12 @@ voice 0, one AUDF step every GLIDE frames.
 This is the flagship acoustic test: we RECORD the transition and confirm the
 pitch actually slides through intermediate frequencies, not jumps.
 """
+from ..harness import A  # addresses/constants from the listing
 import numpy as np
 from .. import dsp, notes
 
-GLIDE = 0x06B6
-GLIDE_TIMER = 0x06B7
+GLIDE = A.porta_rate
+GLIDE_TIMER = A.porta_timer
 
 
 def _settle_then_play(s, note_a, note_b, glide, settle=30):
@@ -21,7 +22,7 @@ def _settle_then_play(s, note_a, note_b, glide, settle=30):
     first sampled frame deterministically shows the OLD pitch (the glide origin)
     before any step. Otherwise the start sample depends on porta_timer's phase
     carried over from earlier scenarios — a 1-frame fragility (start 29 vs 28)."""
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("octave", 2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("octave", 2)
     s.set("volume", 13); s.set("sus", 12); s.set("atk", 0); s.set("rel", 2)
     s.set("lfod", 0); s.set("detune", 0)
     # idle all voices first so the first note (A) snaps porta_cur to A's pitch

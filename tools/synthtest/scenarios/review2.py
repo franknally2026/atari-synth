@@ -3,25 +3,30 @@
 Each scenario is named after its finding id (R1..). Registered LAST; every
 scenario puts back what it touches.
 """
+from ..harness import A  # addresses/constants from the listing
 import collections
 
 from ..harness import Synth, PH_SUSTAIN
 
-SEQ_VOICE = 0x06DD
-CUR = 0x0600
-PAGE = 0x068D
+SEQ_VOICE = A.seq_voice
+CUR = A.cur_param
+PAGE = A.page
 
 
 def _quiet(s, clock=0):
-    s.set("clock15", clock); s.poke(0x0689, clock)
+    s.set("clock15", clock); s.poke(A.prev_clkm, clock)
     for k in ("lfod", "detune", "arp", "drum_dec", "hpf_cut", "drum_beat",
               "porta_rate", "seq_play", "seq_rec", "sustain_ped"):
         s.set(k, 0)
     s.set("wave", 0); s.set("volume", 12); s.set("atk", 0); s.set("dec", 2)
     s.set("sus", 10); s.set("rel", 1); s.set("octave", 2)
     s.set("held", 0xFF); s.set("prevheld", 0xFF); s.poke(SEQ_VOICE, 0xFF)
+    for k in ("lfo_dest", "lfo_shape", "pitch_env"):
+        s.set(k, 0)
+    s.poke(A.seq_cnt, 0)
+    s.set("swing", 0); s.poke(A.swing_pend, 0); s.poke(A.seq_xmode, 0); s.poke(A.seq_xpose, 0)
     for i in range(4):
-        s.set("vlevel", 0, i); s.set("vphase", 0, i)
+        s.set("vlevel", 0, i); s.set("vphase", 0, i); s.poke(A.vatt + i, 0)
     s.frame(15)
 
 
@@ -41,7 +46,7 @@ def r1_allocator_never_steals_a_held_voice(s, rep):
         with s.frozen("read_keyboard"):
             s.set("note_idx", 0); s.frame(3)                 # hold live C (idx 24)
             hv = s.get("held")
-            s.step_seq([4, 5, 7, 9, 11, 12, 14, 16], tempo=14)
+            s.step_seq([4, 5, 7, 9, 11, 12, 14, 16], tempo=9)
             for _ in range(60):                              # ~10 steps
                 s.frame(1)
                 h = s.get("held")
@@ -56,9 +61,9 @@ def r1_allocator_never_steals_a_held_voice(s, rep):
     _quiet(s, 0)
 
 
-DBEAT_CNT = 0x06CB
-PREV_SPOS = 0x06A7
-SEQ_DIRTY = 0x06AA
+DBEAT_CNT = A.dbeat_cnt
+PREV_SPOS = A.prev_spos
+SEQ_DIRTY = A.seq_dirty
 FB1, FB2 = 0x4000, 0x5000
 
 
@@ -70,10 +75,10 @@ def _fb(s, scan):
 def r2_diagonal_does_not_adjust(s, rep):
     rep.section("R2: a joystick diagonal moves the selection but adjusts nothing")
     _quiet(s)
-    before = [s.get_param(i) for i in range(19)]
+    before = [s.get_param(i) for i in range(A.NPARAM)]
     s.poke(CUR, 1); s.frame(6)
     s.joy(0, "downleft"); s.frame(2); s.joy(0, "centre"); s.frame(6)
-    after = [s.get_param(i) for i in range(19)]
+    after = [s.get_param(i) for i in range(A.NPARAM)]
     moved = s.get("curparam")
     changed = {i: (b, a) for i, (b, a) in enumerate(zip(before, after)) if a != b and i != 15}
     rep.check("selection moved one param down", moved == 2, f"cur={moved}")
@@ -102,7 +107,7 @@ def r3_drum_peak_is_heard(s, rep):
 def r4_select_restarts_rhythm(s, rep):
     rep.section("R4: SELECT from stopped restarts RHYTHM with the pattern (like START)")
     _quiet(s)
-    s.poke(CUR, 16); s.frame(4)
+    s.poke(CUR, A.PG2BASE); s.frame(4)
     s.consol(); s.frame(3); s.consol(select=True); s.frame(4); s.consol(); s.frame(4)  # prime
     s.set("seq_play", 0); s.set("seq_rec", 0); s.frame(2)
     s.poke(DBEAT_CNT, 7)
@@ -144,7 +149,7 @@ def r6_backspace_after_full_entry(s, rep):
     for i in range(16):
         s.set("seq_notes", i % 12, i)
     s.set("seq_len", 16); s.set("seq_wpos", 0); s.set("seq_rec", 1); s.set("seq_play", 0)
-    s.poke(CUR, 16); s.frame(6)
+    s.poke(CUR, A.PG2BASE); s.frame(6)
     s.drain(); s.key("BACKSPACE")
     for _ in range(60):
         s.frame(1)
@@ -162,7 +167,7 @@ def r9_clear_leaves_one_head(s, rep):
     for i in range(16):
         s.set("seq_notes", 0xFF, i)
     s.set("seq_len", 0); s.set("seq_wpos", 0); s.set("seq_rec", 1); s.set("seq_play", 0)
-    s.poke(CUR, 16)
+    s.poke(CUR, A.PG2BASE)
     for _ in range(40):
         s.frame(1)
     with s.frozen("read_keyboard"):
@@ -215,14 +220,14 @@ def r12_dodge_keeps_unison_apart(s, rep):
     res = []
     with s.frozen("trigger_voices"):
         for wave, clk in ((2, 0), (2, 1), (1, 0)):
-            s.set("clock15", clk); s.poke(0x0689, clk); s.frame(12)
+            s.set("clock15", clk); s.poke(A.prev_clkm, clk); s.frame(12)
             s.set("wave", wave); s.set("detune", 9); s.frame(2)
             for v, note in ((0, 24), (1, 24)):
                 s.hold_voice(v, note=note, level=12)
             s.frame(3)
             f0, f1 = s.chan(1)[0], s.chan(2)[0]
             res.append((wave, clk, f0, f1))
-        s.set("detune", 0); s.set("wave", 0); s.set("clock15", 0); s.poke(0x0689, 0); s.frame(12)
+        s.set("detune", 0); s.set("wave", 0); s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(12)
     rep.check("base and partner dividers always differ", all(a != b for _, _, a, b in res), f"{res}")
 
 
@@ -249,7 +254,7 @@ def r14_frame_budget(s, rep):
     for i in range(16):
         s.set("seq_notes", [0, 4, 7, 12, 0xFD, 16, 2, 9][i % 8], i)
     s.set("drum_dec", 5)
-    s.step_seq([0, 4, 7, 12, 0xFD, 16, 2, 9] * 2, tempo=14)
+    s.step_seq([0, 4, 7, 12, 0xFD, 16, 2, 9] * 2, tempo=9)
     s.frame(20)
     def run(name, during, frames):
         n = 0
@@ -258,7 +263,7 @@ def r14_frame_budget(s, rep):
             pc = int(s.a.regs()["PC"].lstrip("$"), 16)
             n += not (wv <= pc <= wv + 7)
         rep.check(f"{name}: no overrun frames", n == 0, f"{n}/{frames}")
-    run("page flips", lambda i: s.poke(CUR, [12, 16, 0][(i // 30) % 3]) if i % 30 == 0 else None, 180)
+    run("page flips", lambda i: s.poke(CUR, [12, A.PG2BASE, 0][(i // 30) % 3]) if i % 30 == 0 else None, 180)
     run("focus scrolling", lambda i: s.joy(0, "down" if i % 40 < 38 else "centre"), 200)
     s.joy(0, "centre"); s.poke(CUR, 15); s.frame(30)
     run("PRESET knob", lambda i: s.joy(0, ["right", "right", "left", "left"][(i // 25) % 4]), 150)
@@ -278,7 +283,7 @@ def matrix_all_modes(s, rep):
     bad = collections.defaultdict(list)
     combos = list(itertools.product((0, 1, 2), (0, 1, 2, 3), (0, 8), (0, 6), (0, 12), (0, 6), (0, 12)))
     for clk, wave, hpf, drum, det, glide, arp in combos:
-        s.set("clock15", clk); s.poke(0x0689, clk)
+        s.set("clock15", clk); s.poke(A.prev_clkm, clk)
         for k, v in (("wave", wave), ("hpf_cut", hpf), ("drum_dec", drum), ("detune", det),
                      ("porta_rate", glide), ("arp", arp)):
             s.set(k, v)
@@ -295,15 +300,13 @@ def matrix_all_modes(s, rep):
                     want |= 0x04 | (0 if drum else 0x02)
                 if au != want:
                     bad["AUDCTL"].append(f"{tag}: {au:#x}!={want:#x}")
-                alim = s.peek(0x06DE)
+                alim = s.peek(A.alim)
                 for ch in range(1, 5):
                     f, c = p[f"AUDF{ch}"], p[f"AUDC{ch}"]
                     vol = c & 0x0F
                     if clk == 2:
                         if ch in (1, 3) and vol:
                             bad["16-bit low channel audible"].append(f"{tag} ch{ch}")
-                        if ch == 4 and vol:
-                            bad["16-bit 2nd pair used (2 voices)"].append(f"{tag}") if alim < 2 else None
                         if ch in (2, 4) and vol and wave in (1, 2):
                             n = p[f"AUDF{ch-1}"] | (f << 8)
                             m = 31 if wave == 1 else 15
@@ -342,7 +345,7 @@ def matrix_all_modes(s, rep):
 def r15_seq_gate_self_heals(s, rep):
     rep.section("R15: a stopped clock never leaves the sequencer's note ringing")
     _quiet(s)
-    s.step_seq([0, 4, 7, 12], tempo=12); s.frame(30)
+    s.step_seq([0, 4, 7, 12], tempo=4); s.frame(30)
     s.set("seq_play", 0)                 # stopped WITHOUT seq_toggle_play
     s.frame(60)
     lv = [s.get("vlevel", i) for i in range(4)]

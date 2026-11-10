@@ -2,12 +2,14 @@
 
 A keyboard-playable POKEY synthesizer for the **PAL Atari 8-bit** (XL/XE), with a
 hi-res on-screen control panel, a 4-voice envelope engine, a pile of effects
-(LFO, unison detune, portamento, arpeggiator with modes, high-pass filter), three
-oscillator/clock modes, a drum voice, a 16-step sequencer, and patch presets.
+(LFO with selectable shape and destination, pitch envelope, unison detune,
+portamento, arpeggiator with modes, high-pass filter), three oscillator/clock
+modes, a three-sound drum voice, a 16-step sequencer with a drum lane and a BPM
+clock, and patch presets.
 Written from scratch in 6502 assembly (MADS), inspired loosely by softsynths
 like Surge XT — a tiny subset, running on real hardware.
 
-Single source file: `synth.asm` → `synth.xex`.
+Source: `synth.asm` plus the include files in `src/` → `synth.xex`.
 
 > **Just want to play it?** See the hands-on, step-by-step manual (first notes,
 > tutorials, recording a beat, saving sounds):
@@ -21,7 +23,7 @@ Single source file: `synth.asm` → `synth.xex`.
 1. [Quick start](#quick-start)
 2. [Controls at a glance](#controls-at-a-glance)
 3. [Playing notes](#playing-notes)
-4. [The control panel](#the-control-panel) — the 3 pages and all 19 parameters
+4. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
 5. [Features in depth](#features-in-depth) — what each does and how to use it
 6. [Recipes](#recipes) — building specific sounds
 7. [How it works](#how-it-works) — architecture, POKEY, timing, memory
@@ -36,6 +38,7 @@ Single source file: `synth.asm` → `synth.xex`.
 ```sh
 ./build.sh          # assemble -> synth.xex (runs the build-time memory check)
 ./build.sh run      # assemble and launch in atari800 (PAL)
+./build.sh check    # assemble and run the emulator-free behaviour check
 ```
 
 Requires `mads` and `atari800` on `PATH`. The `.xex` is a standard Atari binary
@@ -53,15 +56,17 @@ panel.
 | Input | Action |
 |---|---|
 | **Letter/number keys** | Play notes (see [Playing notes](#playing-notes)) |
-| **Key `1`** | Trigger a **drum** hit (when `DRUM` > 0) |
+| **Keys `1` / `4` / `8`** | Trigger a **drum** hit — snare / kick / hat (when `DRUM` > 0) |
+| **`<`** / **`>`** (unshifted) | Step `OCTAVE` down / up from anywhere, without changing the selected parameter |
+| **Paddle** (port 1, paddle 0) | A real knob for the selected parameter: turn it and the value follows (see [Paddle knob](#paddle-knob)) |
 | **Joystick Up / Down** *(or arrow keys)* | Select the previous / next panel parameter (the focused label goes inverse-video; wraps; changes page automatically; auto-repeats when held) |
 | **Joystick Left / Right** *(or arrow keys)* | Decrease / increase the selected parameter (auto-repeats when held) |
 | **Joystick Fire** *(or **Return**)* | While the `PRESET` parameter is selected: **save** the current sound into the selected slot |
 | **Tab** / **Shift+Tab** | Jump to the next / previous page (1 → 2 → 3 → 1) |
 | **Letter shortcut** | Jump straight to a parameter by its underlined letter (Shift+letter for the ones whose letter is also drawn in inverse) — see [Shortcuts](#parameter-shortcuts) |
 | **START** (console) | Sequencer **play / stop** |
-| **SELECT** (console) | Sequencer **record** arm (real-time record, keeps the pattern; see [Sequencer](#step-sequencer)) |
-| **Shift+`<`** (CLEAR) | Wipe the sequencer pattern |
+| **SELECT** (console) | Sequencer **record** arm (real-time record, keeps the pattern; from stopped it starts with a one-bar count-in; see [Sequencer](#step-sequencer)) |
+| **Shift+`<`** (CLEAR) | Wipe the sequencer pattern (notes and drum lane) |
 | **Space** / **Backspace** | In sequencer step entry only: enter a **rest** step / **delete** the last step |
 | **Shift+S** / **Shift+G** | While `PRESET` is selected: **save** / **load** all four preset slots to / from disk (`D:SYNTH.PRE`) |
 | **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing) |
@@ -82,8 +87,9 @@ letter is a piano key (W, O, R, P, T) or already taken, the shortcut is
 **Shift+letter** and the letter is drawn **inverse as well as underlined** (in
 the opposite video to the rest of the label, so on the focused, already-inverse
 label it shows normal). Examples:
-`V`→VOLUME, `C`→CLOCK, `A`→ARPEGGIO, `D`→DECAY, `G`→GLIDE, `H`→HP FILTER;
-`Shift+W`→WAVEFORM, `Shift+R`→RELEASE, `Shift+T`→TEMPO, `Shift+D`→DRUM.
+`V`→VOLUME, `C`→CLOCK, `A`→ARPEGGIO, `D`→DECAY, `G`→GLIDE, `H`→HP FILTER,
+`F`→LFO DEST; `Shift+W`→WAVEFORM, `Shift+R`→RELEASE, `Shift+T`→TEMPO,
+`Shift+D`→DRUM, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING.
 
 ---
 
@@ -99,13 +105,15 @@ naturals:      C   D   E   F   G   A   B   C   D   E
 
 - **White row** `Q W E R T Y U I O P` = the naturals **C D E F G A B C D E**.
 - **Number row** `2 3 5 6 7 9 0` = the sharps **C# D# F# G# A# C# D#**.
-- **`1`** is the **drum** trigger (not a pitch). **`4`** and **`8`** are silent —
-  there is no black key between E–F or B–C, so those positions are left out,
-  exactly like a real piano.
+- **`1`**, **`4`** and **`8`** are the **drum** keys (not pitches): `1` = snare,
+  `4` = kick, `8` = hat. There is no black key between E–F or B–C, so those
+  number-row positions are free for the drums.
 
-The currently-held key is highlighted on the drawn keyboard and its note name
-(e.g. `C 4`, `F#5`) is shown top-right (the drum key `1` shows `DRM`). Use the
-`OCTAVE` parameter to move the whole keyboard up or down by octaves.
+The currently-held key is highlighted on the drawn keyboard. The NOTE field
+(top-right) shows what is sounding: the live key's note name (e.g. `C 4`, `F#5`;
+the drum keys show `DRM` / `KIK` / `HAT`), otherwise the sequencer's current
+note, otherwise blank. Use the `OCTAVE` parameter — or the unshifted **`<`** /
+**`>`** keys, from anywhere — to move the whole keyboard up or down by octaves.
 
 ### Polyphony (up to 4 voices)
 
@@ -144,9 +152,10 @@ automatically (the page shown always follows the selected parameter), or press
 shown in **inverse video** (the focus highlight).
 
 - **Page 1 — Voice** (params 0–11): oscillator, envelope, vibrato, arpeggiator.
-- **Page 2 — FX / Patch** (params 12–15): detune, filter, glide, preset.
-- **Page 3 — Sequencer / Rhythm** (params 16–18): tempo, drum, rhythm, plus the
-  16-step grid and transport.
+- **Page 2 — FX / Patch** (params 12–18): detune, filter, glide, preset, LFO
+  destination and shape, pitch envelope.
+- **Page 3 — Sequencer / Rhythm** (params 19–21): tempo, drum, rhythm, plus the
+  16-step grid (note row + drum lane) and transport.
 
 (**Shift+Tab** jumps to the previous page.)
 
@@ -158,8 +167,8 @@ shown in **inverse video** (the focus highlight).
 | 1 | `VOLUME` | 0–15 | 1 | Envelope peak / master level |
 | 2 | `OCTAVE` | −2 … +2 (−2 … +0 in NORMAL / 15 KHZ) | 1 | Transpose the keyboard by octaves |
 | 3 | `CLOCK` | NORMAL / 15 KHZ / 16-BIT | 1 | Oscillator clock / range mode |
-| 4 | `LFO RATE` | 0–15 | 1 | Vibrato speed (higher = faster) |
-| 5 | `LFO DEPTH` | 0–15 (0 = off) | 1 | Vibrato amount (pitch wobble) |
+| 4 | `LFO RATE` | 0–15 | 1 | LFO speed (higher = faster) |
+| 5 | `LFO DEPTH` | 0–15 (0 = off) | 1 | LFO amount (pitch wobble by default; see `LFO DEST`) |
 | 6 | `ATTACK` | 0–15 | 1 | Envelope attack time (0 = instant, 15 = slow) |
 | 7 | `DECAY` | 0–15 | 1 | Decay time from peak down to sustain |
 | 8 | `SUSTAIN` | 0–15 | 1 | Held-note level (clamped to VOLUME) |
@@ -170,12 +179,16 @@ shown in **inverse video** (the focus highlight).
 | 13 | `HP FILTER` | 0–15 (0 = off) | 2 | High-pass filter cutoff |
 | 14 | `GLIDE` | 0–15 (0 = off) | 2 | Portamento (pitch glide) time |
 | 15 | `PRESET` | 0–3 | 2 | Patch slot (select = load; Fire/Return = save) |
-| 16 | `TEMPO` | 0–15 | 3 | Sequencer / rhythm tempo (higher = faster) |
-| 17 | `DRUM` | 0–15 (0 = off) | 3 | Drum decay / enable |
-| 18 | `RHYTHM` | 0–15 (0 = off) | 3 | Auto drum-machine rate |
+| 16 | `LFO DEST` | PITCH / VOLUME / FILTER | 2 | What the LFO modulates (vibrato / tremolo / HP-filter sweep) |
+| 17 | `LFO SHAPE` | TRIANG / SQUARE / RAMP / RANDOM | 2 | LFO waveform |
+| 18 | `PITCH ENV` | OFF, 1–15 | 2 | A new note starts that many steps sharp and falls onto pitch |
+| 19 | `TEMPO` | 30–200 BPM (16 positions) | 3 | Sequencer / rhythm tempo, shown in BPM |
+| 20 | `DRUM` | 0–15 (0 = off) | 3 | Drum decay / enable |
+| 21 | `RHYTHM` | 0–15 (0 = off) | 3 | Auto drum-machine rate |
+| 22 | `SWING` | OFF, 1–15 | 3 | Off-beat pattern steps come late (not stored in presets) |
 
 Both arpeggiator controls (`ARPEGGIO`, `ARP MODE`) live on the Voice page; all
-the beat controls (`TEMPO`, `DRUM`, `RHYTHM`) live on the Sequencer page with the
+the beat controls (`TEMPO`, `DRUM`, `RHYTHM`, `SWING`) live on the Sequencer page with the
 step grid, since that's where you build rhythms.
 
 `DECAY`/`RELEASE` are **frames-per-level-step minus one**: the envelope moves one
@@ -183,6 +196,14 @@ level (of 16) every `value + 1` frames, so 0 is fastest (1 frame/step) and 15 is
 slowest (16 frames/step). `ATTACK` is different: **`ATTACK 0` is instant** (the
 note starts at full VOLUME), and `ATTACK n` rises one level every `n` frames. At
 PAL 50 fps a full 0→15 attack is ~0.3 s at `ATTACK=1` and ~4 s at `ATTACK=15`.
+
+### Paddle knob
+
+A paddle plugged into joystick **port 1** (paddle 0) works as a real knob for the
+**currently selected** parameter: turn it and the value follows, with fully
+clockwise = the parameter's maximum. It only acts when the pot **moves**, so with
+no paddle connected nothing changes, and the keys and joystick keep working
+alongside it.
 
 ---
 
@@ -228,6 +249,9 @@ Set short ATTACK/RELEASE for plucky/percussive sounds, long ones for pads.
 SUSTAIN at 0 gives a pluck (decays to silence even while held); SUSTAIN near
 VOLUME gives an organ-like hold.
 
+On the Voice page a small **envelope picture** between the two columns draws the
+ADSR shape; it redraws whenever ATTACK, DECAY, SUSTAIN, RELEASE or VOLUME change.
+
 ### `DETUNE` — unison / chorus
 
 With `DETUNE` > 0 the synth plays in **unison**: every note sounds on a **pair**
@@ -241,16 +265,24 @@ Because each note takes two voices, **unison halves the polyphony** (4 voices �
 It works with GLIDE (both voices glide together), ARP, the sequencer and in
 **16-bit** mode (where the two 16-bit voices become one fat note).
 
-### LFO / vibrato (`LFO RATE`, `LFO DEPTH`)
+### LFO (`LFO RATE`, `LFO DEPTH`, `LFO DEST`, `LFO SHAPE`)
 
-A triangle LFO (a phase accumulator) adds a small ± pitch offset to every
-sounding voice each frame:
+One LFO (a phase accumulator) modulates every sounding voice each frame. With
+the defaults (`LFO DEST` PITCH, `LFO SHAPE` TRIANG) it is a triangle vibrato:
 
-- **LFO DEPTH** sets the amount (the pitch swing). 0 = off (instantly flat).
+- **LFO DEPTH** sets the amount. 0 = off (instantly flat).
 - **LFO RATE** sets the speed, **independently of the depth**: 0..15 ≈ 0.2 Hz …
   10.5 Hz (the phase step per frame comes from a 16-entry table).
+- **LFO DEST** (page 2, shortcut `F`) picks what is modulated, shown by name:
+  - **PITCH** — vibrato (the default).
+  - **VOLUME** — tremolo: the level dips by up to half of `LFO DEPTH`.
+  - **FILTER** — sweeps the `HP FILTER` cutoff around its setting. Needs
+    `HP FILTER` > 0, and is inert in 16-BIT like the filter itself.
+- **LFO SHAPE** (page 2, shortcut `Shift+E`) picks the waveform, shown by name:
+  **TRIANG** (the default), **SQUARE**, **RAMP** (a rising saw) or **RANDOM**
+  (a new random value each LFO cycle).
 
-The offset is **scaled to the note's own pitch** in every clock mode (in 8-bit
+With `LFO DEST` PITCH the offset is **scaled to the note's own pitch** in every clock mode (in 8-bit
 modes `offset × AUDF / 128`; in 16-bit `offset × (AUDF16 >> 6)`), so a given
 DEPTH gives a consistent vibrato across the keyboard, and the result is clamped
 so a deep vibrato on a high note **never wraps** the divider. (On the very
@@ -270,6 +302,14 @@ polyphonic, instant pitch). Great for lead lines and slides. NORMAL / 15 KHZ
 only: in 16-bit `GLIDE` is struck through and inert (notes keep using both
 16-bit voices). With `DETUNE` > 0 the unison pair glides together.
 
+### Pitch envelope (`PITCH ENV`)
+
+With `PITCH ENV` > 0 (page 2, shortcut `Shift+I`; 0 shows as OFF) a new note
+starts that many steps **sharp** and falls back one step per frame (20 ms) onto
+its pitch. A step is about 1/64 of the pitch (~27 cents), so 15 is about four
+semitones falling over 0.3 s. Good for plucks, zaps and toms. It works in all
+clock modes; it is not applied to legato `GLIDE` notes.
+
 ### Arpeggiator (`ARPEGGIO`, `ARP MODE`)
 
 Hold a key with `ARPEGGIO` > 0 and the synth cycles a 4-note chord pattern built
@@ -288,7 +328,7 @@ the mode as its **number** 0–3:
 Set `ARPEGGIO = 0` to play notes directly. (Like the rest, it's
 hold-to-arpeggiate, since the keyboard reports one key.) The arpeggiator drives
 the live-key gate only, so it doesn't chop a pattern the sequencer is playing,
-and the drum key `1` is never arpeggiated.
+and the drum keys are never arpeggiated.
 
 ### Clock / range modes (`CLOCK`)
 
@@ -307,7 +347,8 @@ Three oscillator modes, each with its own tuning and channel layout:
   couple of cents), but **2 voices** (each voice uses a channel pair). Use this
   when you want correct, wide-range pitch. Trade-off: `HP FILTER`, `GLIDE`,
   `DRUM` and `RHYTHM` are **inert** in 16-bit and drawn struck through on the
-  panel (no spare channels). `LFO` and `DETUNE` still work.
+  panel (no spare channels). `LFO`, `PITCH ENV` and `DETUNE` still work (except
+  `LFO DEST` FILTER, which needs the filter).
 
 ### High-pass filter (`HP FILTER`)
 
@@ -322,24 +363,32 @@ channel 4 belongs to the drum, so only voice 0 is filtered and the synth is
 
 ### Drum voice (`DRUM`, `RHYTHM`)
 
-A noise-percussion hit on channel 4, separate from the melodic voices. `DRUM`
-enables it and sets the **decay length** (0 = off; higher = longer ring). While
+A percussion voice on channel 4, separate from the melodic voices, with three
+sounds:
+
+| Key | Sound | NOTE field |
+|---|---|---|
+| **`1`** | **snare** — the original noise drum | `DRM` |
+| **`4`** | **kick** — a pure tone whose pitch falls as it decays | `KIK` |
+| **`8`** | **hat** — white noise, bright, rings half as long | `HAT` |
+
+`DRUM` enables all three and sets the **decay length** (0 = off; higher = longer ring). While
 `DRUM` > 0 (in 8-bit modes) channel 4 is **reserved** for the drum, so melody
 notes get 3 voices. Both
 drum controls live on the **Sequencer page** with the step grid. Once
 `DRUM` > 0, fire it **three ways**:
 
-1. **Live** — press key **`1`**. Each press is an instant drum hit; the `DRUM`
-   knob changes how long it rings.
-2. **Auto drum-machine** — turn up **`RHYTHM`** (with `DRUM` > 0). The drum
-   pulses automatically every `16 − RHYTHM` beats (higher = more frequent).
-   0 = off. While the sequencer is **playing**, a beat is one sequencer step, so
-   the drum is locked to the pattern (and restarts on step 0 when you press
-   START); when it's stopped, RHYTHM free-runs at `TEMPO`. This is the "turn a
-   knob and immediately hear a beat" control.
-3. **Sequenced** — record drums into the [sequencer](#step-sequencer) (see *drum
-   lane* below): pressing `1` while recording lays down drum steps that play back
-   in your pattern.
+1. **Live** — press **`1`**, **`4`** or **`8`**. Each press is an instant drum
+   hit; the `DRUM` knob changes how long it rings.
+2. **Auto drum-machine** — turn up **`RHYTHM`** (with `DRUM` > 0). The snare
+   pulses automatically every `16 − RHYTHM` steps of the tempo clock (higher =
+   more frequent). 0 = off. While the sequencer is **playing** it counts the
+   pattern's own steps, so the drum is locked to the pattern (and restarts on
+   step 0 when you press START); when it's stopped, RHYTHM free-runs at `TEMPO`.
+   This is the "turn a knob and immediately hear a beat" control.
+3. **Sequenced** — record drums into the [sequencer](#step-sequencer)'s *drum
+   lane*: pressing a drum key while recording lays down drum hits that play back
+   in your pattern, alongside the notes.
 
 The drum (and RHYTHM) is silenced in 16-bit mode (channel 4 is part of a pair
 there).
@@ -354,26 +403,38 @@ note key is down (where a second *key* couldn't be detected).
 ### Step sequencer
 
 A 16-step pattern sequencer on the **Sequencer page** (page 3 — navigate to
-`TEMPO`/`DRUM`/`RHYTHM`, or press Tab, to see the step grid). Steps hold a note, a
-rest, a tie, or a drum. Each step is drawn with its own glyph: **♪** note,
-**`X`** drum, **`-`** tie, **`·`** rest, and a **↓** head marks the active step.
+`TEMPO`/`DRUM`/`RHYTHM`, or press Tab, to see the step grid). The pattern has
+two 16-step lanes: a **note lane** (each step a note, a rest or a tie) and a
+**drum lane**, so one step can hold a note **and** a drum hit. The grid shows
+them as two rows. Note row: **♪** note, **`-`** tie, **`·`** rest, with a **↓**
+head marking the active step. Drum row, under it: **`S`** snare, **`K`** kick,
+**`H`** hat, blank for none.
 
 **Transport (console keys):**
 
 - **START** — play / stop.
 - **SELECT** — record arm (keeps the pattern).
-- **Shift+`<`** (the Atari CLEAR key) — wipe the pattern.
+- **Shift+`<`** (the Atari CLEAR key) — wipe the pattern (both lanes).
 
 **Recording — two modes:**
 
-- **Real-time record** — press **SELECT** alone. This starts the clock (from
-  step 0 if it was stopped; if the loop is already playing it punches in without
-  restarting it) and records the notes you play *in time* onto the steps under the
-  play head (a one-step lead-in lets the first note land on step 0). Holding a
+- **Real-time record** — press **SELECT** alone. If the sequencer was stopped
+  this starts the clock with a **one-bar count-in**: 4 clicks, one per beat
+  (a beat = 4 steps, so 16 steps in all; the first click is higher-pitched), and
+  then recording starts at step 0. Keys played during the count-in are not
+  recorded — except in the last step before step 0, which lands on step 0. If
+  the loop is already playing, SELECT punches in at once, with no count-in and
+  without restarting it. What you play is recorded *in time*, each note on the
+  **nearest** step: struck in the first half of a step interval it goes to the
+  step that just played, in the second half to the next one. Holding a
   note records it as one struck note followed by **ties** (so it sustains on
-  playback instead of re-striking). While still armed, the loop keeps cycling
+  playback instead of re-striking). While record is armed and the clock runs, a
+  **metronome** click sounds on every beat (every 4th step; step 0 is accented);
+  there are no clicks when not armed. The clicks come from the Atari's built-in
+  console speaker (the keyclick speaker — TV audio via GTIA), not from POKEY, so
+  they cost no voice. While still armed, the loop keeps cycling
   and you can **overdub** on later passes: a newly *struck* note overwrites the
-  step under the head, while a *held* note only fills rests (it never wipes a
+  step it lands on, while a *held* note only fills rests (it never wipes a
   note already recorded). Press SELECT again to punch out (the loop keeps
   playing). Arming **keeps** the existing pattern, so you can punch in again
   later and layer more takes (melody first, drums on the next take, …). Press
@@ -381,14 +442,46 @@ rest, a tie, or a drum. Each step is drawn with its own glyph: **♪** note,
 - **Step entry** — while armed, press **START** to *stop* the clock. Now each key
   you press writes **one step** and advances the write head, growing the loop
   length. The write head starts right after the existing steps (at step 0 for an
-  empty or full 16-step pattern). **Space** enters a **rest** step and **Backspace** deletes the last
-  step (the hint line shows `SPACE=REST   BACKSPACE=UNDO`). (`REC` armed + clock
-  stopped = step entry.)
+  empty or full 16-step pattern). A drum key writes that drum into the drum lane
+  plus a rest in the note lane, and advances one step. **Space** enters a
+  **rest** step and **Backspace** deletes the last step, clearing both lanes of
+  it (the hint line shows `SPACE=REST  BKSP=UNDO  OPTION=ACCENT`). (`REC` armed +
+  clock stopped = step entry.)
 
-**Playback** loops over the recorded length at `TEMPO`. The step interval is
-`(16 − TEMPO) × 2 + 2` frames at PAL 50 fps, so `TEMPO` 0 = 34 frames/step
-(≈ 88 steps/min), the default 8 = 18 frames (≈ 167 steps/min) and 15 = 4 frames
-(750 steps/min).
+**Playback** loops over the recorded length at `TEMPO`, which is a **BPM
+clock**. The knob's 16 positions are 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
+130, 140, 150, 160, 180 and 200 BPM, and the TEMPO cell shows the BPM number
+(the default, position 8, is 110 BPM). A step is a **sixteenth note**, so it
+lasts `750 / BPM` frames at PAL 50 fps. That is not a whole number in general:
+individual steps fall on the floor or floor + 1 of it, and the tempo is exact on
+average.
+
+**Swing** (`SWING`, Sequencer page, `Shift+N`; 0 shows as OFF) holds back the
+off-beat steps of a playing pattern (steps 2, 4, 6, … counting from 1) by
+`SWING / 32` of a step; the on-beat steps stay on the grid, so the bar keeps its
+length. 10–11 is close to a triplet shuffle, 15 is the maximum (just under half
+a step). The count-in and the free-running RHYTHM beat are not swung; RHYTHM
+follows the swung steps while a pattern plays. SWING belongs to the pattern, not
+the patch: presets neither store nor change it.
+
+**Accents.** Hold **OPTION** while a note goes into the pattern (step entry or a
+real-time take) to mark that step as accented. As soon as a pattern has at least
+one mark, the accented notes play at `VOLUME` and all the others 3 levels lower
+(so with VOLUME at 3 or less the unaccented notes are silent); a pattern with no
+marks plays as before. Marked steps are drawn in inverse video on the drum-lane
+row. Writing a note without OPTION clears the step's mark; a tie or a drum hit
+leaves it alone; CLEAR and Backspace remove it. Accents act on notes only (drum
+hits have one level), and while record is armed OPTION is the accent key and
+**not** the sustain pedal.
+
+**Transpose.** Press **`X`** to switch TRANSPOSE mode on or off. While it is on,
+a pattern is playing and record is not armed, a piano key does not sound: it
+becomes the pattern's new root. `Q` (C) plays the pattern as recorded, `E` four
+semitones up, and so on up to +16. The transport row shows `XPOSE nn` — inverse
+while the mode is on, plain when you have left the mode with a transposition
+still in force (so you can re-root the loop, press `X`, and play over it).
+CLEAR and arming record set the transposition back to 0, so you always record
+at the pitch you play. With ARPEGGIO on, keys keep feeding the arpeggiator.
 
 The sequencer and the live keyboard have **separate voice gates**: you can hold
 a live note over a playing pattern (rest steps don't cut it off), and playing
@@ -397,60 +490,69 @@ owner's voice, so a pattern step never takes over (re-pitches) the note you are
 holding, and vice versa — unless there is only one voice/pair to go round
 (HP FILTER + DRUM, or 16-BIT + DETUNE), where the newest note wins.
 
-**Step types** (what a stored step does on playback):
+**Step types** (what a stored note-lane step does on playback):
 
 - **note** — (re)strikes that pitch through the normal voice/envelope path.
 - **rest** — releases the sequencer's note (silence; a live note you're holding
   keeps ringing).
 - **tie** — lets the previous note keep ringing (no re-strike — no "blip").
-- **drum** — fires a drum hit (the *drum lane*). Recorded by pressing key `1`
-  during recording.
 
-Each step holds **one** value, so a drum hit on a note's step replaces that
-note. To combine melody and drums, tap `1` on the empty steps between notes
-(melody on one take, drums on the next — re-arming keeps what you recorded).
+**Drum lane.** Each step also has a drum-lane slot: none, snare, kick or hat.
+Recording a drum key (`1` / `4` / `8`) — in real time or in step entry — writes
+the drum lane, not the note lane, so a step can carry a note and a drum hit, and
+drums recorded on a later take do not erase notes (melody on one take, drums on
+the next — re-arming keeps what you recorded). Drum hits need `DRUM` > 0 and an
+8-bit clock mode to sound.
 
 ### Presets (`PRESET`)
 
 Four patch slots, seeded with factory patches (INIT / PAD / LEAD / ARP) at boot.
 The boot sound **is** slot 0 INIT (SQUARE, VOLUME 10, OCTAVE +0, CLOCK NORMAL,
-LFO RATE 8 / DEPTH 0, ATTACK 0, DECAY 2, SUSTAIN 8, RELEASE 3, TEMPO 8, all
-effects off).
+LFO RATE 8 / DEPTH 0, ATTACK 0, DECAY 2, SUSTAIN 8, RELEASE 3, LFO DEST PITCH,
+LFO SHAPE TRIANG, PITCH ENV OFF, TEMPO 110 BPM, all effects off).
 
 - **Load** — selecting a slot with the `PRESET` knob loads it live (all the sound
   parameters change to that patch).
 - **Save** — while `PRESET` is the selected parameter, press the **joystick fire
   button** (or **Return**) to save the current sound into the selected slot.
 
-Presets store **all 18 sound parameters** (everything except the `PRESET` selector
+Presets store **all 21 sound parameters** (everything except the `PRESET` selector
 itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / LEAD
 / ARP) is shown in place of a value, and a brief `SAVED` flash confirms a save.
 
 **Disk presets.** The bank lives in RAM, so it's lost at power-off. To keep it,
 select `PRESET` and press **Shift+S** to write all four slots to `D:SYNTH.PRE`
-(76 bytes: a `SYN1` header + 4 × 18 values), or **Shift+G** to read them back
-(the selected slot is applied at once). The PRESET cell flashes `WROTE`, `READ`
+(88 bytes: a `SYN2` header + 4 × 21 values), or **Shift+G** to read them back
+(the selected slot is applied at once). An older `SYN1` file (76 bytes, 18
+values per slot) still loads; its slots get `LFO DEST` PITCH, `LFO SHAPE` TRIANG
+and `PITCH ENV` OFF. The PRESET cell flashes `WROTE`, `READ`
 or `ERROR`. Needs a DOS with a `D:` handler (e.g. boot DOS 2.5 and load the synth
 from it). With no DOS / no disk you get `ERROR` and the bank is untouched; a file
-without the `SYN1` header is refused, and every loaded value is clamped to its
+without a `SYN2` or `SYN1` header is refused, and every loaded value is clamped to its
 parameter's range. The sound pauses for the second or two the drive needs.
 
 ### On-screen readouts
 
-- **Note name** (top-right) — the note currently playing, e.g. `C 4`, reflecting
-  the actual sounding octave in the current clock mode (`DRM` for the drum key).
+- **NOTE field** (top-right) — what is sounding: the live key, e.g. `C 4`,
+  reflecting the actual sounding octave in the current clock mode (`OCTAVE`
+  affects the next note, so the name changes when you next strike a key; a
+  `CLOCK` change re-strikes a held key and the name follows; `DRM` / `KIK` /
+  `HAT` for the drum keys); otherwise the sequencer's current note; otherwise blank.
+- **Envelope picture** (Voice page, between the two columns) — the ADSR shape.
 - **VU meters** — per-voice level bars, so you can see each voice's envelope.
 - **Knobs / switches** — values are drawn as 16-position knobs; WAVEFORM is a row
-  of waveform icons with the active one boxed; CLOCK shows the mode name; ARP
-  MODE shows its number (0–3); PRESET shows the slot name.
+  of waveform icons with the active one boxed; CLOCK, LFO DEST and LFO SHAPE
+  show the value's name; TEMPO shows the BPM (three digits, leading blank under
+  100); ARP MODE shows its number (0–3); PRESET shows the slot name.
 - **Hint line** (just above the keyboard) — context keys: `TAB=NEXT PAGE   OPTION=HOLD`
-  by default, `START=PLAY  SELECT=REC  SHIFT+<=CLEAR` on the Sequencer page,
-  `SPACE=REST   BACKSPACE=UNDO` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
+  by default, `START=PLAY SEL=REC X=XPOSE SH+<=CLEAR` on the Sequencer page,
+  `SPACE=REST  BKSP=UNDO  OPTION=ACCENT` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
   on PRESET.
 - **Colour** — the screen has three colour bands (blue title, green panel, neutral
   keyboard; set by a display-list interrupt). The focused parameter's label sits on
   an orange bar and, on the Sequencer page, a blue bar marks the playing step —
-  both are player/missile graphics laid under the hi-res text.
+  both are player/missile graphics laid under the hi-res text. After a page
+  change the focus bar appears only once its label has been drawn.
 
 ---
 
@@ -459,7 +561,8 @@ parameter's range. The sound pauses for the second or two the drive needs.
 - **Organ** — WAVEFORM SQUARE, ATTACK 0, DECAY 2, SUSTAIN 15, RELEASE 2. Hold notes
   (or use OPTION) for sustained chords.
 - **Pluck/lead** — WAVEFORM SQUARE, ATTACK 0, DECAY 4, SUSTAIN 6, RELEASE 3, a
-  little LFO DEPTH for vibrato.
+  little LFO DEPTH for vibrato; add a small PITCH ENV for a sharper pluck.
+- **Tremolo** — LFO DEST VOLUME, LFO DEPTH 8–15, LFO RATE to taste.
 - **Fat / chorus** — DETUNE 4–10: every note becomes a beating unison pair (2
   notes of polyphony). Low notes give the nicest slow chorus.
 - **Glide lead** — GLIDE 6–10; play legato lines and hear the pitch slide.
@@ -467,8 +570,9 @@ parameter's range. The sound pauses for the second or two the drive needs.
   LFO (low RATE, mid DEPTH), some DETUNE; hold with OPTION.
 - **Bright lead** — NORMAL clock, HP FILTER 6–10 to thin the lows (2-voice), a
   little LFO DEPTH. (HP FILTER and GLIDE don't work in 16-BIT.)
-- **Drum beat** — DRUM 6–10, then RHYTHM 8–15 for an auto pulse, or tap key `1`,
-  or record drum steps in the sequencer between the melody notes.
+- **Drum beat** — DRUM 6–10, then RHYTHM 8–15 for an auto snare pulse, or tap
+  `1` / `4` / `8` (snare / kick / hat), or record them into the sequencer's drum
+  lane under the melody.
 - **Arp riff** — hold a key, ARPEGGIO 6–10, try the ARP MODE patterns (0 UP,
   1 DOWN, 2 MINOR, 3 OCT).
 
@@ -482,9 +586,10 @@ Once per video frame the main loop runs, in order: wait for VBL → PMG tick
 (focus bar / playhead position) → **mode sync**
 → clear the keyboard status latches (`SKRES` + `SKCTL`) → read keyboard → read
 console → read nav-keys (arrows / Tab / Return / Space / Backspace / letter
-shortcuts) → trigger voices → drum-key → input (panel) → preset tick → "SAVED"
-flash tick → **mode sync again** → LFO tick → arp tick → sequencer tick →
-drum-beat tick → **update sound** → drum tick → update display.
+shortcuts) → trigger voices → drum-key → input (panel) → paddle tick → preset
+tick → "SAVED" flash tick → **mode sync again** → LFO tick → tempo tick → arp
+tick → sequencer tick → drum-beat tick → **update sound** → drum tick → update
+display.
 `mode_sync` caps OCTAVE at +0 in the 8-bit clock modes, derives this frame's voice limits (2 voices in 16-bit; how many
 voices a new note may use with DRUM / HP FILTER; unison on/off) and silences all
 voices on a CLOCK change. It runs again after the input handlers so the engine
@@ -493,7 +598,11 @@ never runs a frame with stale limits — switching into 16-BIT used to run the
 `SKCTL`/`IRQEN` (a POKEY reset plus stray IRQ enables).
 `update_sound` is where the envelopes advance and the POKEY registers get
 written; the drum overrides channel 4 last. One frame = 20 ms, which is the unit
-of all envelope and sequencer timing.
+of all envelope timing. The **tempo clock** is a 16-bit phase accumulator: each
+frame it gains `BPM × 65536 / 750`, and a sequencer step (a sixteenth note)
+falls on every carry — so the BPM is exact on average although a step is not a
+whole number of frames. The sequencer and the free-running RHYTHM beat both
+count its ticks.
 
 ### Sound generation (POKEY)
 
@@ -503,8 +612,10 @@ Each voice maps to a POKEY channel (`AUDF`/`AUDC`). Per frame, `update_sound`:
 - gates each voice by the live key (`held_voice`), the sequencer (`seq_voice`),
   the unison partner, or the sustain pedal, and runs its ADSR state machine;
 - emits, for each sounding voice, `AUDF = pitch (+ portamento glide) + LFO offset
-  (+ detune offset on the odd voice of a unison pair)`, both offsets scaled to
-  the note and clamped, and `AUDC = waveform distortion | level`;
+  (when LFO DEST is PITCH) − pitch-envelope offset (+ detune offset on the odd
+  voice of a unison pair)`, the offsets scaled to the note and clamped, and
+  `AUDC = waveform distortion | level` (the level reduced by the tremolo when
+  LFO DEST is VOLUME);
 - sets the global `AUDCTL` for the clock mode (and OR-s in the high-pass bits
   when the filter is on).
 
@@ -513,16 +624,27 @@ for NORMAL/15 kHz, and a **16-bit** divider table (`chrom16_lo`/`hi`) for 16-bit
 mode. POKEY channel frequency ≈ `clock / (2 × (divider + 1))`; PAL clocks are
 64 kHz = 63337 Hz, 15 kHz = 15557 Hz, 1.79 MHz = 1773447 Hz.
 
-The drum is a separate subsystem on channel 4 (white-noise distortion + its own
-fast decay), and the high-pass filter borrows channel 3 (and channel 4 when the
-drum is off) as silent cutoff clocks.
+The drum is a separate subsystem on channel 4 with its own fast decay and three
+sounds (snare: poly noise at a fixed pitch; kick: pure tone with a falling
+pitch; hat: white noise, high, half the decay time), and the high-pass filter
+borrows channel 3 (and channel 4 when the drum is off) as silent cutoff clocks
+(with LFO DEST FILTER the LFO value is added to the cutoff clock).
+
+The metronome / count-in click does not use POKEY at all: it toggles the console
+speaker bit of GTIA's `CONSOL` register for a few cycles.
+
+The sequencer pattern is two 16-byte lanes: `seq_notes` (note / rest / tie) and
+`seq_drum` (0 none, 1 snare, 2 kick, 3 hat). Compatibility note: an old-style
+drum marker (`$FD`) in the note lane still plays the snare (and is drawn with
+the old drum glyph in the note row), but recording no longer produces it.
 
 ### Panel (table-driven)
 
 Every parameter is one entry across a set of descriptor tables (`p_kind`,
 `p_scan`, `p_lblcol`, `p_knobcx`, `p_numcol`, `p_vaddr`, `p_lblptr`) plus
 `param_lo/hi/max/maxp1` for the joystick adjust+clamp. `update_display` walks the
-current page's entries and draws by kind (knob / octave / waveform / clock).
+current page's entries and draws by kind (knob / octave / waveform / named
+value — CLOCK, LFO DEST, LFO SHAPE — / BPM).
 Navigation (`cur_param`) is a single linear ring over all parameters; the index
 order equals the visual layout order, and the page is derived from the index.
 Adding a feature = a few table rows + its engine code.
@@ -552,18 +674,24 @@ OPTION).
 
 ### Memory map (high level)
 
-- Code + tables: `$2000`–`$3B84` (nearly full — new code goes in the high segment)
+- Code + tables: `$2000`–`$38DD`
 - Display list + step glyphs + text + pitch tables (`chromatic`, `chrom15`,
   `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FCE`
 - Framebuffer: `$4000`–`$5FFF` (two LMS regions, FB1 `$4000` / FB2 `$5000`)
 - Line-address table: `$6000`–`$617F`
-- Preset bank: `$6180`–`$61C7` (4 × 18 bytes; it used to sit at `$0700`, inside
+- Preset bank: `$6180`–`$61D3` (4 × 21 bytes; it used to sit at `$0700`, inside
   DOS 2.x's FMS area)
-- High segment: `$6200`–`$667E` — voice allocator, progressive page redraw +
+- High segment: `$6200`–`$6712` — voice allocator, channel ownership (HPF/drum), progressive page redraw +
   hint line, CLEAR key, disk presets (CIO, IOCB #1), 16-bit dead-divider dodge,
   15 KHZ table lookup, DLI + PMG colour
+- Second work-variable page `V2`: `$6800`–`$684F` in use (the unused start of
+  the PM area; the whole page `$6800`–`$68FF` is zeroed at start-up like page 6)
 - PM graphics: `$6800` (PMBASE, single-line; players 0–2 at `$6C00`–`$6EFF`)
-- Work variables: page 6 (`$0600`–`$06F1`, zeroed at start-up; the LFO phase lives at `$0665`)
+- Feature segment: `$7000`–`$787E` — tempo clock, sequencer (nearest-step
+  recording, count-in + metronome, drum lane), drum sounds, LFO shapes /
+  destinations, pitch envelope, paddle knob, octave keys, NOTE field, envelope
+  picture, BPM / named-value widgets
+- Work variables: page 6 (`$0600`–`$06F3`, zeroed at start-up; the LFO phase lives at `$0665`)
 
 `build.sh` runs a build-time memory check (`tools/memcheck.py`) that fails the
 build on segment overlaps, code/data loaded into a runtime-only region
@@ -612,7 +740,14 @@ a 1 KB boundary.
   frame budget.
 - **`DRUM`, `RHYTHM`, `GLIDE` and `HP FILTER` are disabled in 16-bit mode** (the
   channel pairing leaves no spare channels) — they're struck through on screen.
-  `LFO` and `DETUNE` still work in 16-bit (offset scaled to the note).
+  `LFO`, `PITCH ENV` and `DETUNE` still work in 16-bit (offset scaled to the
+  note); `LFO DEST` FILTER does nothing there, like the filter itself.
+- **A sequencer step is not a whole number of frames** at most tempos (750 / BPM
+  frames): steps alternate between two neighbouring frame counts, exact on
+  average.
+- **The metronome / count-in click comes from the console speaker** (the
+  keyclick speaker / TV audio via GTIA), not POKEY, so it is not part of the
+  POKEY mix.
 - **No true held chords** from the keyboard (scanned matrix reports one key) —
   use succession + sustain pedal, or the arpeggiator/sequencer.
 - Tuned for **PAL**; on NTSC the pitch is ~1% sharp (regenerate the tables from
@@ -633,6 +768,7 @@ workflows, and unusual/edge scenarios).
 python3 -m tools.synthtest.run            # run everything
 python3 -m tools.synthtest.run acoustic   # one group
 python3 -m tools.synthtest.run --no-audio # skip PCM capture (timeline only)
+./build.sh check                          # build + emulator-free check (47 checks, ~10 s)
 ```
 
 See **`tools/synthtest/README.md`** for the full framework documentation.
@@ -642,23 +778,43 @@ the shipping `synth.xex` keeps POKEY IRQs off. A full run with audio takes
 ~11 minutes. (`tools/verify_synth.py` is the older single-file harness —
 legacy and no longer maintained; see `TESTING.md`.)
 
+`./build.sh check` also runs `tools/offline/check.py`, which runs the shipping
+`synth.xex` on a built-in 6502 interpreter with no emulator (47 checks,
+including one per feature above and the paddle knob). A GitHub Actions workflow,
+`.github/workflows/ci.yml`, builds MADS, runs `./build.sh check` and checks that
+the committed `synth.xex` matches the source; it has not been run yet.
+
 ---
 
 ## Files & development
 
-- `synth.asm` — the entire synth (single source file).
-- `build.sh` — assemble (`./build.sh`) / assemble + run (`./build.sh run`).
+- `synth.asm` — start-up and the main loop; includes the rest:
+  - `src/equates.asm` — hardware registers, constants, work-variable addresses
+  - `src/engine.asm` — the sound engine
+  - `src/gfx.asm` — bitmap drawing primitives
+  - `src/display.asm` — panel / grid display
+  - `src/tables.asm` — parameter and layout tables
+  - `src/dlist_data.asm` — display list, text and pitch tables (`$3C00`)
+  - `src/high.asm` — the high segment (`$6200`)
+  - `src/features.asm` — the feature segment (`$7000`)
+- `build.sh` — assemble (`./build.sh`) / assemble + run (`./build.sh run`) /
+  assemble + offline check (`./build.sh check`).
 - `tools/memcheck.py` — build-time memory-map check (wired into `build.sh`).
+- `tools/offline/` — emulator-free behaviour check (`check.py` on `sim6502.py`).
+- `.github/workflows/ci.yml` — CI: build MADS, `./build.sh check`, committed
+  `synth.xex` matches the source (not run yet).
 - `tools/synthtest/` — the test framework (see its README).
-- `synth.xex` / `synth.lst` — build outputs (executable + MADS listing).
+- `synth.xex` / `synth.lst` — build outputs (executable + MADS listing). Only
+  `synth.xex` is tracked; `synth.lst` and `shots/` are ignored.
 - `synth_emu.xex` / `synth_emu.lst` — test-only build (`-d:EMU_KBD_IRQ=1`) made
   by the test harness; never ship it (it dead-keys real hardware).
 
 **Adding a parameter** (recipe): extend `NPARAM`; add an entry to every parallel
 table (`param_lo/hi/max/maxp1` and the `p_*` descriptor tables — keep index order
-== visual order); add a `txt_` label; allocate a work variable (new ones go after
-the existing page-6 block — the first free byte is `$06E7` — clear of the
-`prev_disp` array); default it
+== visual order); add a `txt_` label; allocate a work variable (in a free
+page-6 byte — the block now ends at `$06F3` — or on the second page `V2` after
+`$684F`; see `src/equates.asm`); default it
 in `init`;
-implement the engine tick; then add coverage in `tools/synthtest`. `build.sh`'s
+implement the engine tick; then add coverage in `tools/synthtest` and
+`tools/offline/check.py`. `build.sh`'s
 memcheck guards the memory layout as the variable block grows.

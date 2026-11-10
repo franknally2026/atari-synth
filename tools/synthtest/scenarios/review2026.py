@@ -5,26 +5,27 @@ failure points straight at the review entry it protects. Registered LAST in
 scenarios/__init__.py (after input), and every scenario puts back the params
 it touches.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp
 from ..harness import PH_SUSTAIN, PH_ATTACK
 
-SEQ_VOICE = 0x06DD
-ALIM = 0x06DE
-UNISON = 0x06DF
-LFO_PHASE = 0x0665
-LFO_OFFSET = 0x0668
-PORTA_CUR = 0x06B8
-GLIDE = 0x06B6
-HPF = 0x06C0
-DRUM = 0x06BD
-DBEAT = 0x06C9
-CUR = 0x0600
-PAGE = 0x068D
+SEQ_VOICE = A.seq_voice
+ALIM = A.alim
+UNISON = A.unison
+LFO_PHASE = A.lfo_phase
+LFO_OFFSET = A.lfo_offset
+PORTA_CUR = A.porta_cur
+GLIDE = A.porta_rate
+HPF = A.hpf_cut
+DRUM = A.drum_dec
+DBEAT = A.drum_beat
+CUR = A.cur_param
+PAGE = A.page
 
 
 def _quiet(s):
     """Known engine state: 8-bit NORMAL, no FX, all voices idle, gates open."""
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     for k in ("lfod", "detune", "arp", "drum_dec", "hpf_cut", "drum_beat",
               "porta_rate", "seq_play", "seq_rec", "sustain_ped"):
         s.set(k, 0)
@@ -35,7 +36,7 @@ def _quiet(s):
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
-    s.poke(0x06B7, 1)            # porta_timer: boot value (earlier pokes can leave it stale)
+    s.poke(A.porta_timer, 1)            # porta_timer: boot value (earlier pokes can leave it stale)
     s.frame(3)
 
 
@@ -48,7 +49,7 @@ def a1_16bit_switch_keeps_pokey_control(s, rep):
     _quiet(s)
     irq0, sk0 = _reg(s, "IRQEN"), _reg(s, "SKCTL")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 1); s.poke(0x0689, 1); s.frame(2)      # 15 kHz, stable
+        s.set("clock15", 1); s.poke(A.prev_clkm, 1); s.frame(2)      # 15 kHz, stable
         for v in range(4):                                     # all 4 voices ringing
             s.set("vnote", 20 + v, v); s.set("vlevel", 12, v)
             s.set("vphase", PH_SUSTAIN, v); s.set("vcount", 8, v)
@@ -104,7 +105,7 @@ def a3_a5_separate_gates(s, rep):
     _quiet(s)
     with s.frozen("read_keyboard"):
         # a live note held through a playing pattern of rests must keep ringing
-        s.step_seq([0, 0xFF, 0xFF, 0xFF], tempo=14)
+        s.step_seq([0, 0xFF, 0xFF, 0xFF], tempo=9)
         s.set("note_idx", 7); s.frame(40)
         live = s.get("held")
         lv = s.get("vlevel", live) if live != 0xFF else 0
@@ -114,7 +115,7 @@ def a3_a5_separate_gates(s, rep):
     # ARP on, no key: sequencer notes must sustain (not be cut every frame)
     _quiet(s)
     s.set("arp", 9); s.set("sus", 12)
-    s.step_seq([0, 0xFE, 0xFE, 0xFE], tempo=4)
+    s.step_seq([0, 0xFE, 0xFE, 0xFE], tempo=0)
     s.frame(25)
     sv = s.peek(SEQ_VOICE)
     ph = s.get("vphase", sv) if sv < 4 else 0
@@ -180,7 +181,7 @@ def a8_long_labels_intact(s, rep):
 def a10_glide_ignored_in_16bit(s, rep):
     rep.section("review A10: GLIDE doesn't force mono in 16-BIT")
     _quiet(s)
-    s.set("clock15", 2); s.poke(0x0689, 2); s.frame(2)
+    s.set("clock15", 2); s.poke(A.prev_clkm, 2); s.frame(2)
     s.poke(GLIDE, 6)
     used = set()
     with s.frozen("read_keyboard"):
@@ -225,7 +226,7 @@ def a13_preset_bank_clear_of_dos(s, rep):
     bank = 0x6180
     fac = s.label_addr("preset_factory")
     rep.check("bank slot 1 holds the factory PAD patch",
-              [s.peek(bank + 18 + i) for i in range(18)] == [s.peek(fac + 18 + i) for i in range(18)])
+              [s.peek(bank + A.NSAVE + i) for i in range(A.NSAVE)] == [s.peek(fac + A.NSAVE + i) for i in range(A.NSAVE)])
 
 
 def a14_step_entry_after_realtime(s, rep):
@@ -257,9 +258,9 @@ def a18_buzz_never_silent(s, rep):
         s.hold_voice(0, note=24, level=12)                     # C, AUDF 29: (29+1)%15==0
         s.frame(3)
         f_n = s.chan(1)[0]
-        s.set("clock15", 1); s.poke(0x0689, 1); s.hold_voice(0, note=24, level=12); s.frame(3)
+        s.set("clock15", 1); s.poke(A.prev_clkm, 1); s.hold_voice(0, note=24, level=12); s.frame(3)
         f_15 = s.chan(1)[0]                                    # 15 kHz: 29 -> (30)%5==0
-        s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
         s.set("wave", 0)
     # (review 2 / R12: a base voice now steps SHARPER, 29 -> 28, so it can never
     # land on its unison partner, which sits flatter)
@@ -318,12 +319,12 @@ def b5_rhythm_locks_to_pattern(s, rep):
     rep.section("review B5: RHYTHM fires on sequencer steps while a pattern plays")
     _quiet(s)
     s.poke(DRUM, 4); s.poke(DBEAT, 12)                           # every 4 steps
-    s.poke(0x06CB, 1)                    # dbeat_cnt: earlier scenarios leave it high
-    s.step_seq([0xFF] * 16, tempo=10)
+    s.poke(A.dbeat_cnt, 1)                    # dbeat_cnt: earlier scenarios leave it high
+    s.step_seq([0xFF] * 16, tempo=2)
     hits, pos_at_hit, prev = 0, set(), 0
     for _ in range(260):
         s.frame(1)
-        lvl = s.peek(0x06BE)
+        lvl = s.peek(A.drum_level)
         if lvl == 15 and prev != 15:
             hits += 1; pos_at_hit.add(s.get("seq_pos"))
         prev = lvl
@@ -355,7 +356,7 @@ def c2_step_entry_rest_and_undo(s, rep):
     for i in range(16):
         s.set("seq_notes", 0xFF, i)
     s.set("seq_len", 0); s.set("seq_wpos", 0); s.set("seq_rec", 1); s.set("seq_play", 0)
-    s.poke(CUR, 16); s.frame(6)
+    s.poke(CUR, A.PG2BASE); s.frame(6)
     with s.frozen("read_keyboard"):
         s.set("note_idx", 4); s.frame(3); s.set("note_idx", 0xFF); s.frame(3)
     def tap(name):

@@ -3,18 +3,19 @@
 'present/relative' acoustic checks with measured Hz / ms / cents / monotonic
 sweeps over full parameter ranges.
 """
+from ..harness import A  # addresses/constants from the listing
 import numpy as np
 from .. import dsp, notes
 from ..harness import PH_ATTACK, PH_DECAY, PH_SUSTAIN, PH_RELEASE
 
-LFO_PHASE = 0x0665
-LFO_OFFSET = 0x0668
+LFO_PHASE = A.lfo_phase
+LFO_OFFSET = A.lfo_offset
 
 
 def _hold(s, idx, mode=notes.MODE_NORMAL, wave=0, volume=13):
-    s.set("clock15", mode); s.poke(0x0689, mode)
+    s.set("clock15", mode); s.poke(A.prev_clkm, mode)
     s.set("wave", wave); s.set("volume", volume); s.set("sus", 14)
-    s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)   # glide off
+    s.set("lfod", 0); s.set("detune", 0); s.poke(A.porta_rate, 0)   # glide off
     s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
@@ -66,7 +67,7 @@ def volume_monotonic(s, rep):
     rep.section("quant: loudness monotonic across all 16 levels")
     rms = []
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 15)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 15)
         for lvl in range(16):
             # hold an EXACT emitted level: RELEASE phase with a long count keeps
             # voice_level at our poke (SUSTAIN would overwrite it with sus_clamp)
@@ -93,7 +94,7 @@ def adsr_frame_timing(s, rep):
     with s.frozen("trigger_voices"):
         for r in (1, 3, 6):
             # ATTACK
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("volume", 15)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("volume", 15)
             s.set("atk", r); s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
             s.set("vphase", PH_ATTACK, 0); s.set("vcount", 1, 0); s.set("held", 0)
             sp = step_spacing(s.timeline(8 * (r + 1) + 4, voices=(0,)).level(0))
@@ -113,7 +114,7 @@ def sustain_clamp(s, rep):
     either while the voice is sustaining."""
     rep.section("quant: sustain = min(sus, volume), tracks live changes")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("volume", 8); s.set("sus", 15); s.set("dec", 0); s.set("atk", 0)  # sus>vol -> 8
         s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
         s.set("vphase", PH_ATTACK, 0); s.set("vcount", 1, 0); s.set("held", 0)
@@ -135,7 +136,7 @@ def lfo_depth_monotonic(s, rep):
     swings = {}
     with s.frozen("trigger_voices"):
         for lfod in (0, 4, 8, 12, 14):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 12)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("detune", 0); s.set("lfod", lfod); s.set("lfor", 14)   # fast -> full cycles
             s.set("vnote", 0, 0); s.set("vlevel", 12, 0)
@@ -162,7 +163,7 @@ def lfo_vibrato_16bit(s, rep):
     scales the offset to the note (offset * AUDF16>>6), giving a fixed-% vibrato
     that also never wraps a high note."""
     rep.section("quant: LFO vibrato + detune work in 16-bit (scaled to the note)")
-    s.set("clock15", 2); s.poke(0x0689, 2)          # stable 16-bit (vlimit=2, no clear)
+    s.set("clock15", 2); s.poke(A.prev_clkm, 2)          # stable 16-bit (vlimit=2, no clear)
     s.frame(2)
 
     def swing(depth):
@@ -195,7 +196,7 @@ def lfo_vibrato_16bit(s, rep):
     rep.check("16-bit detune 0 -> voices in unison", d0 == 0, f"spread={d0}")
     rep.check("16-bit detune 15 -> voices spread apart (audible beat)", d15 >= 8,
               f"spread={d15}")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
 
 
 def detune_beat_hz(s, rep):
@@ -205,7 +206,7 @@ def detune_beat_hz(s, rep):
     results = []
     with s.frozen("trigger_voices"):
         for det in (8, 12, 15):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 11)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 11)
             s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
             s.set("sustain_ped", 1); s.set("detune", det)
             for i in range(2):

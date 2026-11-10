@@ -41,32 +41,93 @@ from altirra_bridge import AltirraBridge  # noqa: E402
 from . import dsp  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# Named work variables (must match synth.asm). Single source of truth.
+# Addresses and constants come from the LISTING of the test build, never from a
+# hand-kept table: a variable that moves in the source moves here too.
+#   A.seq_voice, A.NPARAM, A.update_sound ...   (any label or equate)
 # ---------------------------------------------------------------------------
-VARS = {
-    "curparam": 0x0600, "wave": 0x0601, "volume": 0x0602, "octave": 0x0603,
-    "clock15": 0x0604, "note_idx": 0x0607,
-    "vnote": 0x0610, "vlevel": 0x0614, "held": 0x0618, "lastv": 0x0619,
-    "prevheld": 0x061E, "vphase": 0x0620, "vcount": 0x0624,
-    "atk": 0x062C, "dec": 0x062D, "sus": 0x062E, "rel": 0x062F,
-    "lfor": 0x0663, "lfod": 0x0664, "detune": 0x066E,
-    "arp": 0x0684, "arp_step": 0x0685, "arp_timer": 0x0686, "arp_mode": 0x06B5,
-    "porta_rate": 0x06B6, "drum_dec": 0x06BD, "hpf_cut": 0x06C0,
-    "preset": 0x06C5, "drum_beat": 0x06C9, "sustain_ped": 0x0687,
-    "clock_mode": 0x0689, "prev_clkm": 0x0689,
-    "tempo": 0x068C, "page": 0x068D,
-    "seq_notes": 0x0691, "seq_play": 0x06A1, "seq_rec": 0x06A2,
-    "seq_pos": 0x06A3, "seq_wpos": 0x06A4, "seq_timer": 0x06A5,
-    "seq_prevn": 0x06A6, "seq_len": 0x06B3,
+class _Syms:
+    _t = None
+
+    def _load(self):
+        _build_test_xex()
+        lab = re.compile(r"^\s*\d+\s+([0-9A-Fa-f]{4})\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:;.*)?$")
+        equ = re.compile(r"^\s*\d+\s*=\s*([0-9A-Fa-f]{1,4})\s+([A-Za-z_][A-Za-z0-9_]*)\s*=")
+        dat = re.compile(r"^\s*\d+\s+(?:=\s*)?([0-9A-Fa-f]{4})(?:\s[0-9A-Fa-f]{2})*\s+"
+                         r"([A-Za-z_][A-Za-z0-9_]*)\s+\.(?:byte|ds|word)\b")
+        t = {}
+        with open(LST, encoding="latin-1") as f:
+            for ln in f:
+                m = lab.match(ln) or equ.match(ln) or dat.match(ln)
+                if m:
+                    t.setdefault(m.group(2), int(m.group(1), 16))
+        _Syms._t = t
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        if _Syms._t is None:
+            self._load()
+        try:
+            return _Syms._t[name]
+        except KeyError:
+            raise AttributeError(f"no label/equate {name!r} in {LST}") from None
+
+    def __contains__(self, name):
+        if _Syms._t is None:
+            self._load()
+        return name in _Syms._t
+
+
+A = _Syms()
+
+# Short test names for work variables -> the source's own names.
+_VAR_SYMS = {
+    "curparam": "cur_param", "wave": "wave_idx", "volume": "volume", "octave": "octave",
+    "clock15": "clock15", "note_idx": "note_idx",
+    "vnote": "voice_note", "vlevel": "voice_level", "held": "held_voice", "lastv": "last_voice",
+    "prevheld": "prev_held", "vphase": "voice_phase", "vcount": "voice_count",
+    "atk": "atk_rate", "dec": "dec_rate", "sus": "sus_level", "rel": "rel_rate",
+    "lfor": "lfo_rate", "lfod": "lfo_depth", "detune": "detune",
+    "arp": "arp_rate", "arp_step": "arp_step", "arp_timer": "arp_timer", "arp_mode": "arp_mode",
+    "porta_rate": "porta_rate", "drum_dec": "drum_dec", "hpf_cut": "hpf_cut",
+    "preset": "preset_slot", "drum_beat": "drum_beat", "sustain_ped": "sustain_ped",
+    "clock_mode": "prev_clkm", "prev_clkm": "prev_clkm",
+    "tempo": "tempo", "page": "page",
+    "seq_notes": "seq_notes", "seq_play": "seq_play", "seq_rec": "seq_rec",
+    "seq_pos": "seq_pos", "seq_wpos": "seq_wpos", "seq_prevn": "seq_prevn", "seq_len": "seq_len",
+    "seq_drum": "seq_drum", "lfo_dest": "lfo_dest", "lfo_shape": "lfo_shape", "pitch_env": "pitch_env",
+    "swing": "swing",
 }
 
-# Panel parameter index -> work-variable name (index order == visual order).
-# NEW LAYOUT (2026-06-15): screen 1 VOICE 0-11, screen 2 FX/PATCH 12-15,
-# screen 3 SEQUENCER/RHYTHM 16-18 (+ step grid). See synth.asm param tables.
+
+class _Vars:
+    """VARS[name] -> address, resolved from the listing."""
+
+    def __getitem__(self, name):
+        return getattr(A, _VAR_SYMS[name])
+
+    def __contains__(self, name):
+        return name in _VAR_SYMS
+
+    def keys(self):
+        return _VAR_SYMS.keys()
+
+
+VARS = _Vars()
+
+# Panel parameter index -> work-variable name (index order == visual order):
+# screen 1 VOICE 0-11, screen 2 FX/PATCH 12-18, screen 3 SEQUENCER 19-22 (+ grid).
+# Presets store params 0..NSAVE except PRESET; SWING (22) belongs to the pattern.
 PARAM_VARS = ["wave", "volume", "octave", "clock15", "lfor", "lfod",
               "atk", "dec", "sus", "rel", "arp", "arp_mode",
-              "detune", "hpf_cut", "porta_rate", "preset",
-              "tempo", "drum_dec", "drum_beat"]
+              "detune", "hpf_cut", "porta_rate", "preset", "lfo_dest", "lfo_shape", "pitch_env",
+              "tempo", "drum_dec", "drum_beat", "swing"]
+
+
+def P(name):
+    """Panel index of a parameter, by its test name: P("tempo")."""
+    return PARAM_VARS.index(name)
+
 
 # Envelope phases (jump-table order in update_sound)
 PH_IDLE, PH_ATTACK, PH_DECAY, PH_SUSTAIN, PH_RELEASE = 0, 1, 2, 3, 4
@@ -121,24 +182,46 @@ class Synth:
         self.close()
         return False
 
+    _instances = 0
+
     def launch(self):
-        log = open(os.path.join(SHOTS, "emu.log"), "w")
-        self.proc = subprocess.Popen([EMU, "--bridge", "--headless"],
-                                     stdout=log, stderr=subprocess.STDOUT)
-        logpath = os.path.join(SHOTS, "emu.log")
+        # One log per emulator instance. A second Synth (the disk test boots a
+        # private one) used to reopen shots/emu.log with "w" while the first
+        # emulator was still appending to it: the two streams interleaved and
+        # the new instance's token line could be lost.
+        Synth._instances += 1
+        n = Synth._instances
+        logpath = os.path.join(SHOTS, "emu.log" if n == 1 else f"emu{n}.log")
+        # The emulator creates a Vulkan renderer even when headless. If the desktop
+        # GPU driver crashes there (seen: SIGSEGV in the NVIDIA driver's swapchain
+        # query), retry once on Mesa's software Vulkan driver -- the tests need no GPU.
         token = None
-        for _ in range(200):
-            try:
-                m = re.search(r'token-file:\s*(\S+)', open(logpath).read())
-                if m:
-                    token = m.group(1)
+        for extra in ({}, {"VK_LOADER_DRIVERS_SELECT": "*lvp*"}):
+            if extra and "VK_LOADER_DRIVERS_SELECT" in os.environ:
+                break
+            log = open(logpath, "w")
+            self.proc = subprocess.Popen([EMU, "--bridge", "--headless"], stdout=log,
+                                         stderr=subprocess.STDOUT, env=dict(os.environ, **extra))
+            for _ in range(600):                # up to 30 s (a loaded machine)
+                try:
+                    m = re.search(r'token-file:\s*(\S+)', open(logpath, errors="replace").read())
+                    if m:
+                        token = m.group(1)
+                        break
+                except FileNotFoundError:
+                    pass
+                if self.proc.poll() is not None:
                     break
-            except FileNotFoundError:
-                pass
-            time.sleep(0.05)
+                time.sleep(0.05)
+            if token or self.proc.poll() is None:
+                break
+            print(f"!! emulator exited at start-up (code {self.proc.returncode})"
+                  + ("; retrying with the software Vulkan driver" if not extra else ""))
+        if not token and self.proc.poll() is not None:
+            raise HarnessError(f"emulator exited at start-up (code {self.proc.returncode}); see {logpath}")
         if not token:
             self.proc.kill()
-            raise HarnessError("bridge token-file not seen; see shots/emu.log")
+            raise HarnessError(f"bridge token-file not seen; see {logpath}")
         for _ in range(40):
             if os.path.exists(token):
                 break
@@ -207,24 +290,26 @@ class Synth:
         self.a.consol(**kw)
 
     def settle_display(self, limit=200):
-        """Wait until the PROGRESSIVE redraw (review 2) has caught up: the page
-        shown matches cur_param, the panel is cleared and labelled, the hint
-        line is complete, every widget shows its current value and the focus
-        label is up to date. Then two more frames for the meters/grid."""
+        """Wait until the PROGRESSIVE redraw has caught up: the page shown
+        matches cur_param, the panel is cleared and labelled, the hint line is
+        complete, every widget shows its current value and the focus label is
+        up to date. Raises if that never happens. Then a few more frames for
+        the meters / grid rows / envelope picture."""
         for _ in range(limit):
             self.frame(1)
-            m = self.peek(0x0600, 0xF2)                 # page 6 snapshot
-            cur, page = m[0x00], m[0x8D]
-            want = 0 if cur < 12 else (1 if cur < 16 else 2)
-            pb, pe = m[0x8F], m[0x90]
-            if page != want or m[0xEE] < 124 or m[0xEF] < pe or m[0xF0] != 0xFF:
+            cur, page = self.peek(A.cur_param), self.peek(A.page)
+            want = 0 if cur < A.PER_PAGE else (1 if cur < A.PG2BASE else 2)
+            pb, pe = self.peek(A.pg_base), self.peek(A.pg_end)
+            if (page != want or self.peek(A.rd_clr) < 124 or self.peek(A.rd_lbl) < pe
+                    or self.peek(A.hint_pos) != 0xFF or self.peek(A.prev_param) != cur):
                 continue
-            if m[0x58] != cur:                          # prev_param (focus label)
-                continue
-            if any(m[0x70 + i] != self.get_param(i) for i in range(pb, pe)):
+            shown = self.peek(A.prev_disp, A.NPARAM)
+            if any(shown[i] != self.get_param(i) for i in range(pb, pe)):
                 continue
             break
-        self.frame(2)
+        else:
+            raise HarnessError("settle_display: the panel never finished redrawing")
+        self.frame(4)
 
     # named work variables -------------------------------------------------
     def get(self, name, index=0):
@@ -232,27 +317,43 @@ class Synth:
         return self.peek(VARS[name] + index)
 
     def set(self, name, value, index=0):
+        if name == "seq_timer":
+            # the frame-counting step timer is gone (tempo clock = a phase
+            # accumulator). Tests poked seq_timer=1 to mean "step on the next
+            # frame": keep that meaning.
+            self.fire_step()
+            return
         self.poke(VARS[name] + index, value)
 
+    def wait_count_in(self, limit=400):
+        """After SELECT arms from stopped: step frames until the one-bar
+        count-in is over (the next tempo tick plays step 0)."""
+        for _ in range(limit):
+            if self.peek(A.seq_cnt) == 0:
+                return
+            self.frame(1)
+        raise HarnessError("count-in never finished")
+
+    def step_frames(self, tempo):
+        """Frames per sequencer step at a TEMPO value: 750 / BPM (a step is a
+        sixteenth note at 50 fps). Not a whole number in general: steps fall
+        on floor() or floor()+1 frames."""
+        return 750.0 / self.peek(A.bpm_tab + tempo)
+
+    def fire_step(self):
+        """Make the tempo clock tick on the next frame."""
+        self.poke(A.swing_pend, 0)
+        self.poke(A.tempo_lo, 0xFF); self.poke(A.tempo_hi, 0xFF)
+
     def get_param(self, pidx):
-        """Read a panel parameter's value by its index (0..12)."""
+        """Read a panel parameter's value by its panel index."""
         return self.get(PARAM_VARS[pidx])
 
     # label resolution -----------------------------------------------------
     @staticmethod
-    def label_addr(name, _cache={}):
-        if name in _cache:
-            return _cache[name]
-        pat = re.compile(r'^\s*\d+\s+([0-9A-Fa-f]{4})\s+' + re.escape(name) + r'\s*$')
-        with open(LST) as f:
-            for line in f:
-                m = pat.match(line)
-                if m:
-                    _cache[name] = int(m.group(1), 16)
-                    return _cache[name]
-        raise KeyError(f"label {name!r} not found in {LST}")
+    def label_addr(name):
+        return getattr(A, name)
 
-    # POKEY register state -------------------------------------------------
     @staticmethod
     def _h(s):
         return int(str(s).lstrip("$"), 16)
@@ -320,6 +421,11 @@ class Synth:
         # reset the LFO phase so a deep-LFO scenario can't leak a residual
         # pitch offset into a later test (lfod alone decays it only slowly)
         self.poke(0x0665, 0); self.poke(0x0668, 0)   # lfo_phase, lfo_offset
+        # sequencer feel: no swing, no transpose, no accent attenuation left over
+        self.poke(A.swing, 0); self.poke(A.swing_pend, 0)
+        self.poke(A.seq_xmode, 0); self.poke(A.seq_xpose, 0)
+        for i in range(4):
+            self.poke(A.vatt + i, 0)
         self.frame(2)
 
     def drain(self, limit=80, need=10):
@@ -386,11 +492,13 @@ class Synth:
                 self.set("note_idx", 0xFF)
         self.frame(2)
 
-    def step_seq(self, pattern, tempo=10, frames=None):
+    def step_seq(self, pattern, tempo=2, frames=None):
         """Load a 16-step pattern (semitones, 0xFF rest, 0xFE tie), start the
         clock from step 0, and return after `frames` (default: 2 loops)."""
         for i in range(16):
             self.set("seq_notes", pattern[i] if i < len(pattern) else 0xFF, i)
+            self.set("seq_drum", 0, i)
+        self.poke(A.seq_cnt, 0)
         self.set("seq_len", len([p for p in pattern]) if pattern else 0)
         self.set("tempo", tempo); self.set("seq_rec", 0)
         self.set("seq_pos", 0); self.set("seq_timer", 1); self.set("seq_play", 1)

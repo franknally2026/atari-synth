@@ -6,7 +6,7 @@ AUDIO_RECORD bridge command, so the framework degrades gracefully.
 """
 from . import (bridge, core, acoustic, combos, sequencer, arpmodes, portamento,
                drum, hpfilter, presets, stress, quantitative, timing, workflow,
-               input, review2026, proposals, review2)
+               input, review2026, proposals, review2, review3, features)
 
 # (scenario, needs_audio). Sequencer behavioural checks don't need audio; only
 # its PCM playback check does.
@@ -119,4 +119,8 @@ REGISTRY = (
     + [(fn, False) for fn in proposals.SCENARIOS]
     # second deep review (docs/DEEP_REVIEW_2026-11b.md)
     + [(fn, False) for fn in review2.SCENARIOS]
+    # third deep review (docs/DEEP_REVIEW_2026-11c.md); T1 re-boots the emulator
+    + [(fn, False) for fn in review3.SCENARIOS]
+    # features added after the third review (docs/ROADMAP.md)
+    + [(fn, False) for fn in features.SCENARIOS]
 )

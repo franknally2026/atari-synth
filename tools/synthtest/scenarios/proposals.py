@@ -9,6 +9,7 @@ P6 colour: DLI bands, PMG focus bar, PMG sequencer playhead
 
 Registered LAST (after review2026); every scenario puts back what it touches.
 """
+from ..harness import A  # addresses/constants from the listing
 import os
 import shutil
 import tempfile
@@ -16,20 +17,20 @@ import tempfile
 from .. import dsp
 from ..harness import Synth
 
-CUR = 0x0600
-PAGE = 0x068D
-SEQ_VOICE = 0x06DD
-PORTA_CUR = 0x06B8
-FLASH_MSG = 0x06E7
-PM_PREVP = 0x06E8
+CUR = A.cur_param
+PAGE = A.page
+SEQ_VOICE = A.seq_voice
+PORTA_CUR = A.porta_cur
+FLASH_MSG = A.flash_msg
+PM_PREVP = A.pm_prevp
 BANK = 0x6180
-NSAVE = 18
+NSAVE = A.NSAVE
 PRESET_IDX = 15
-SAVED_FLASH = 0x06D4
+SAVED_FLASH = A.saved_flash
 
 
 def _quiet(s):
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     for k in ("lfod", "detune", "arp", "drum_dec", "hpf_cut", "drum_beat",
               "porta_rate", "seq_play", "seq_rec", "sustain_ped"):
         s.set(k, 0)
@@ -150,7 +151,7 @@ def p1_poly_never_silent_16bit(s, rep):
 def p2_rearm_keeps_pattern(s, rep):
     rep.section("P2: re-arming keeps the pattern; arming while playing doesn't restart")
     _quiet(s)
-    s.poke(CUR, 16); s.frame(4)
+    s.poke(CUR, A.PG2BASE); s.frame(4)
     s.consol(); s.frame(3); s.consol(select=True); s.frame(4); s.consol(); s.frame(4)  # prime
     s.set("seq_play", 0); s.set("seq_rec", 0)
     pat = [4, 0xFF, 7, 0xFE, 0xFD]
@@ -163,7 +164,8 @@ def p2_rearm_keeps_pattern(s, rep):
     _sel_press(s)                                    # disarm, keep playing
     rep.check("SELECT arms from stopped: pattern kept, clock runs, append after step 5",
               ok1 and st == (pat, 1, 5, 5), f"{st}")
-    for _ in range(40):                              # let the loop get away from step 0
+    s.wait_count_in()                                # (arming from stopped counts in a bar)
+    for _ in range(80):                              # let the loop get away from step 0
         s.frame(1)
         if s.get("seq_pos") >= 2:
             break
@@ -274,7 +276,7 @@ def p5_disk_roundtrip(s, rep):
         x.close()
         shutil.rmtree(d, ignore_errors=True)
     rep.check("save -> WROTE", saved == 1, f"flash_msg={saved}")
-    rep.check("file = 'SYN1' + 72-byte bank", data[:4] == b"SYN1" and data[4:] == bytes(bank0),
+    rep.check("file = 'SYN2' + the 84-byte bank", data[:4] == b"SYN2" and data[4:] == bytes(bank0),
               f"{len(data)} bytes {data[:4]!r}")
     rep.check("load -> READ", loaded == 2, f"flash_msg={loaded}")
     rep.check("bank restored from disk", bank1 == bank0)
@@ -311,12 +313,12 @@ def p6_colour_bands_and_players(s, rep):
               s.peek(pp0 + row1) == 0xFC and s.peek(pp0 + row) == 0 and s.peek(pp0 + 0x100 + row) == 0,
               f"{s.peek(pp0 + row1):02X}")
     # playhead follows seq_pos on the sequencer page while playing
-    s.poke(CUR, 16)
+    s.poke(CUR, A.PG2BASE)
     for _ in range(30):
         s.frame(1)
         if s.peek(PAGE) == 2:
             break
-    s.step_seq([4, 5, 7, 9, 11, 12, 14, 16], tempo=14)
+    s.step_seq([4, 5, 7, 9, 11, 12, 14, 16], tempo=9)
     ok = True
     samples = []
     for _ in range(40):

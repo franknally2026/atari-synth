@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+"""Emulator-free checks of the SHIPPING binary (synth.xex), on the offline 6502
+simulation in sim6502.py. Run from the repo root after ./build.sh:
+
+    python3 tools/offline/check.py [--seeds N] [--frames N]
+
+It covers what the emulator suite cannot see or does not reach:
+  * the order of POKEY writes inside one frame (no register may be written
+    with two different values in a frame = two routines fighting over a channel);
+  * the true boot state (no pokes) and step entry reached with the console keys;
+  * a chaos fuzz of real input (keys, console, joystick) with invariants every
+    frame, including "a held key is audible on a channel it owns" and "no write
+    outside the RAM the program owns".
+Exit code 1 on any failure. See sim6502.py for what the simulation is not.
+"""
+import collections
+import itertools
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+from sim6502 import Machine  # noqa: E402
+
+XEX, LST = os.path.join(ROOT, "synth.xex"), os.path.join(ROOT, "synth.lst")
+REG = ["AUDF1", "AUDC1", "AUDF2", "AUDC2", "AUDF3", "AUDC3", "AUDF4", "AUDC4", "AUDCTL"]
+PIANO = [0x2F, 0x1E, 0x2E, 0x1A, 0x2A, 0x28, 0x1D, 0x2D, 0x1B, 0x2B, 0x33, 0x0B, 0x0D, 0x30,
+         0x08, 0x32, 0x0A]
+PLAIN = [0x10, 0x12, 0x00, 0x05, 0x3A, 0x3E, 0x3F, 0x23, 0x39, 0x3D, 0x38]
+SHIFT = [0x2E, 0x08, 0x00, 0x28, 0x3F, 0x0A, 0x2D, 0x3A, 0x39, 0x2A, 0x0D, 0x23]
+ARROWS = [0x0E, 0x0F, 0x06, 0x07]
+# Tab, Shift+Tab, Return, Space, Backspace, Shift+< (CLEAR), drum key, dead keys.
+# (No Shift+S / Shift+G: disk I/O calls the OS, which is not modelled.)
+OTHER = [0x2C, 0x2C | 0x40, 0x0C, 0x21, 0x34, 0x36 | 0x40, 0x1F, 0x18, 0x35, 0x1C, 0x36, 0x37, 0x16]
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(ok)
+    print(f"  {'PASS' if ok else 'FAIL'} {name}" + (f"  [{detail}]" if detail else ""))
+
+
+def new(display=False):
+    m = Machine(XEX, LST, display=display)
+    m.frame(5)
+    return m
+
+
+def tap_console(m, bits):
+    m.consol = bits; m.frame(2); m.consol = 0; m.frame(2)
+
+
+def tap_key(m, code, hold=3):
+    m.key = code; m.frame(hold); m.key = None; m.frame(3)
+
+
+def conflicts(m, f0, f1):
+    """{register: (frame, [(value, cycle)])} for audio registers written with
+    more than one distinct value inside a frame"""
+    bad = {}
+    for f in range(f0, f1 + 1):
+        seen = collections.defaultdict(list)
+        for t, a, v in m.frame_writes(f):
+            if a <= 0xD208:
+                seen[a - 0xD200].append((v, t))
+        for r, l in seen.items():
+            if len(set(v for v, _ in l)) > 1:
+                bad.setdefault(REG[r], (f, [(hex(v), t) for v, t in l]))
+    return bad
+
+
+def boot_and_step_entry():
+    print("[boot state + step entry from boot]")
+    m = new()
+    check("boot: empty loop length 0, transport stopped, gates free",
+          (m.get("seq_len"), m.get("seq_play"), m.get("seq_rec"), m.get("held_voice"), m.get("seq_voice"))
+          == (0, 0, 0, 0xFF, 0xFF))
+    tap_console(m, 2); tap_console(m, 1)            # SELECT, then START while armed
+    check("SELECT then START = step entry", (m.get("seq_rec"), m.get("seq_play")) == (1, 0))
+    for k in (0x2F, 0x2E, 0x2A):
+        tap_key(m, k)
+    st = (m.get("seq_len"), m.get("seq_wpos"), [m.get("seq_notes", i) for i in range(4)])
+    check("3 notes -> a 3-step loop", st == (3, 3, [0, 2, 4, 0xFF]), str(st))
+    for _ in range(4):
+        tap_key(m, 0x34)
+    check("Backspace past the first step leaves an empty pattern, length 0",
+          (m.get("seq_len"), m.get("seq_wpos")) == (0, 0), f"len {m.get('seq_len')}")
+
+
+def channel_ownership():
+    print("[channel ownership: HP FILTER / DRUM switched on under a sounding note]")
+    for lastv, param, nm in ((1, "hpf_cut", "HPF, note on voice 2"), (2, "hpf_cut", "HPF, note on voice 3"),
+                             (2, "drum_dec", "DRUM, note on voice 3")):
+        m = new()
+        m.set("last_voice", lastv); m.key = 0x2A; m.frame(12)
+        v0 = m.get("held_voice")
+        m.set(param, 8); m.frame(4)
+        f0 = m.nframe + 1; m.frame(20)
+        v1 = m.get("held_voice")
+        lv = [m.get("voice_level", i) for i in range(4)]
+        last = {a: v for t, a, v in m.frame_writes()}
+        ok = (v0 == lastv + 1 and v1 != 0xFF and v1 < (2 if param == "hpf_cut" else 3) and lv[v1] > 0
+              and lv[3] == 0 and (param != "hpf_cut" or lv[2] == 0) and last.get(0xD201 + 2 * v1, 0) & 15)
+        check(f"{nm}: the held note moves to a free voice and sounds", bool(ok),
+              f"held {v0}->{v1} levels {lv}")
+        check(f"{nm}: one value per register per frame", not conflicts(m, f0, m.nframe),
+              str(conflicts(m, f0, m.nframe)))
+    m = new(); m.set("drum_dec", 8); m.frame(2); f0 = m.nframe + 1
+    m.key = 0x1F; m.frame(20); m.key = None
+    check("drum hit ringing: channel 4 has a single writer", not conflicts(m, f0, m.nframe),
+          str(conflicts(m, f0, m.nframe)))
+
+
+def write_survey():
+    print("[POKEY write survey: 96 mode combinations, held key + pattern + drum steps]")
+    bad = {}
+    for clk, hpf, drum, det, glide, arp in itertools.product((0, 1, 2), (0, 8), (0, 6), (0, 12), (0, 6), (0, 12)):
+        m = new()
+        m.set("clock15", clk); m.frame(3)
+        for k, v in (("hpf_cut", hpf), ("drum_dec", drum), ("detune", det), ("porta_rate", glide),
+                     ("arp_rate", arp), ("drum_beat", 14 if drum else 0)):
+            m.set(k, v)
+        for i, n in enumerate([0, 0xFD, 7, 0xFF, 12, 0xFD, 0xFE, 4]):
+            m.set("seq_notes", n, i)
+        m.set("seq_len", 8); m.set("tempo", 13)
+        tap_console(m, 1)
+        f0 = m.nframe + 1
+        m.key = 0x2B; m.frame(40); m.key = None; m.frame(20)
+        c = conflicts(m, f0, m.nframe)
+        stray = [(hex(a), v) for f in range(f0, m.nframe + 1) for t, a, v in m.frame_writes(f)
+                 if a > 0xD208 and not (a == 0xD20A or (a == 0xD20F and v == 3))]
+        if c or stray:
+            bad[f"clk{clk} hpf{hpf} drum{drum} det{det} gl{glide} arp{arp}"] = c or stray[:3]
+    check("no register written with two values in a frame; no stray POKEY writes", not bad,
+          f"{len(bad)} combos, e.g. {list(bad.items())[:2]}" if bad else "96 combos")
+
+
+def _s8(v):
+    return v - 256 if v > 127 else v
+
+
+def _start(m):
+    tap_console(m, 1)
+
+
+def features():
+    print("[tempo clock: TEMPO -> BPM, a step = a sixteenth note]")
+    bad = []
+    for t in (0, 5, 8, 12, 15):
+        m = new()
+        m.set("tempo", t); m.set("seq_len", 16)
+        m.consol = 1; m.frame(1); m.consol = 0
+        steps, last = 0, m.get("seq_pos")
+        for _ in range(750):                       # 15 s -> BPM*4*15/60 = BPM steps
+            m.frame()
+            p = m.get("seq_pos")
+            steps += p != last
+            last = p
+        bpm = m.get("bpm_tab", t)
+        if abs(steps - bpm) > 1:
+            bad.append((t, bpm, steps))
+    check("steps in 15 s == BPM for TEMPO 0/5/8/12/15", not bad, f"(tempo, bpm, steps) {bad}")
+
+    print("[count-in + metronome on the console speaker]")
+    m = new(); m.set("tempo", 12)
+    tap_console(m, 2)                               # SELECT from stopped
+    pos, clicks0 = [], m.get("click_n")
+    m.key = 0x2F; m.frame(4); m.key = None          # a key during the count-in
+    for _ in range(200):
+        m.frame(); pos.append(m.get("seq_pos"))
+        if m.get("seq_cnt") == 0:
+            break
+    clicks = (m.get("click_n") - clicks0) & 0xFF
+    check("4 clicks during the count-in, head parked on step 0, nothing recorded",
+          clicks + (1 if clicks0 else 0) == 4 and set(pos) == {0}
+          and [m.get("seq_notes", i) for i in range(16)] == [0xFF] * 16,
+          f"clicks {clicks}+{clicks0} pos {sorted(set(pos))}")
+    check("the click toggles the speaker and parks it at 8, bits 0-2 always 0",
+          len(m.speaker) >= 24 and m.speaker[-1][1] == 8 and all(v in (0, 8) for _, v in m.speaker),
+          f"{len(m.speaker)} writes")
+    n0 = m.get("click_n")
+    for _ in range(64):                             # 8 steps of the take at ~7 frames
+        m.frame()
+    check("metronome clicks on every beat while armed", (m.get("click_n") - n0) & 0xFF >= 2,
+          f"{(m.get('click_n') - n0) & 0xFF} clicks in 64 frames")
+    tap_console(m, 2)
+    n0 = m.get("click_n"); m.frame(80)
+    check("no clicks once disarmed", m.get("click_n") == n0)
+
+    print("[real-time recording quantises to the NEAREST step]")
+    def take(offset):
+        """arm on a running loop, strike a key `offset` frames after step 4's tick"""
+        m = new(); m.set("tempo", 5)                # 80 BPM: 9.4 frames a step
+        m.set("seq_len", 16)
+        _start(m); tap_console(m, 2)                # play, then punch in (no count-in)
+        last = m.get("seq_pos")
+        while True:                                 # wait for the tick that plays step 4
+            m.frame(); p = m.get("seq_pos")
+            if p != last and last == 4:
+                break
+            last = p
+        m.frame(offset) if offset else None
+        m.key = 0x2A; m.frame(2); m.key = None; m.frame(30)
+        return [i for i in range(16) if m.get("seq_notes", i) == 4]
+    early, late = take(1), take(7)
+    check("1 frame after the tick -> that step (4); 7 frames after -> the next (5)",
+          early == [4] and late == [5], f"early {early} late {late}")
+
+    print("[drum lane: a step carries a note AND a drum; three drum sounds]")
+    m = new(); m.set("drum_dec", 6)
+    tap_console(m, 2); tap_console(m, 1)            # step entry
+    tap_key(m, 0x2F); tap_key(m, 0x1F); tap_key(m, 0x18); tap_key(m, 0x35)
+    st = ([m.get("seq_notes", i) for i in range(4)], [m.get("seq_drum", i) for i in range(4)], m.get("seq_len"))
+    check("step entry: note, then 1 / 4 / 8 -> drum lane 1/2/3 with rests in the note lane",
+          st == ([0, 0xFF, 0xFF, 0xFF], [0, 1, 2, 3], 4), str(st))
+    tap_key(m, 0x34)
+    check("Backspace clears the drum lane of the deleted step", m.get("seq_drum", 3) == 0 and m.get("seq_len") == 3)
+    m = new(); m.set("drum_dec", 6); m.set("seq_len", 4)
+    m.set("seq_notes", 7, 0); m.set("seq_drum", 2, 0)
+    _start(m); m.frame(1)
+    last = {a: v for t, a, v in m.frame_writes()}
+    check("playback: step 0 fires its note and its drum together",
+          m.get("seq_voice") != 0xFF and m.get("drum_level") == 15 and m.get("drum_id") == 1,
+          f"seq_voice {m.get('seq_voice')} drum_level {m.get('drum_level')} id {m.get('drum_id')}")
+    tap_console(m, 1)
+    for key, did, dist in ((0x1F, 0, 0x00), (0x18, 1, 0xA0), (0x35, 2, 0x80)):
+        m = new(); m.set("drum_dec", 8); m.frame(2)
+        m.key = key; f0 = m.nframe + 1; m.frame(6); m.key = None
+        w = [(a, v) for f in range(f0, m.nframe + 1) for t, a, v in m.frame_writes(f)]
+        audf = [v for a, v in w if a == 0xD206]
+        audc = [v for a, v in w if a == 0xD207]
+        ok = m.get("drum_id") == did and audc and all(c & 0xF0 == dist for c in audc) and audc[0] & 15 == 15
+        if did == 1:
+            ok = ok and audf == sorted(audf) and audf[-1] > audf[0]      # pitch falls
+        else:
+            ok = ok and len(set(audf)) == 1
+        check(f"drum key {key:#04x}: sound {did}, distortion {dist:#04x}", bool(ok), f"AUDF {audf[:4]} AUDC {[hex(c) for c in audc[:3]]}")
+    m = new(); m.set("drum_dec", 6); m.set("seq_len", 4); m.set("seq_notes", 0xFD, 1)
+    _start(m)
+    hit = False
+    for _ in range(30):
+        m.frame(); hit = hit or m.get("drum_level") == 15
+    check("an old pattern's $FD step in the note lane still plays the snare", hit)
+
+    print("[LFO shapes and destinations]")
+    def run(dest, shape, hpf=0, frames=80):
+        m = new()
+        for k, v in (("lfo_depth", 15), ("lfo_rate", 12), ("lfo_dest", dest), ("lfo_shape", shape),
+                     ("hpf_cut", hpf), ("volume", 12), ("sus_level", 12)):
+            m.set(k, v)
+        m.key = 0x2A; m.frame(12)
+        f0 = m.nframe + 1; vals = []
+        for _ in range(frames):
+            m.frame(); vals.append(_s8(m.get("lfo_val")))
+        w = [(a, v) for f in range(f0, m.nframe + 1) for t, a, v in m.frame_writes(f)]
+        return vals, {a: [v for x, v in w if x == a] for a in (0xD200, 0xD201, 0xD204)}
+    vals, w = run(0, 0)
+    check("PITCH + TRIANG (the default): AUDF moves, level steady",
+          len(set(w[0xD200])) >= 3 and len(set(w[0xD201])) == 1, f"AUDF {sorted(set(w[0xD200]))}")
+    vals, w = run(1, 0)
+    lv = [c & 15 for c in w[0xD201]]
+    check("VOLUME: level dips by up to 7 and the pitch stays put",
+          len(set(w[0xD200])) == 1 and max(lv) == 12 and 4 <= min(lv) <= 6, f"levels {min(lv)}..{max(lv)}")
+    vals, w = run(2, 0, hpf=8)
+    check("FILTER: the cutoff clock sweeps around (16-HPF)*4 = 32, the note's AUDF stays put",
+          len(set(w[0xD200])) == 1 and min(w[0xD204]) <= 26 and max(w[0xD204]) >= 38 and min(w[0xD204]) >= 24 and max(w[0xD204]) <= 40,
+          f"AUDF3 {min(w[0xD204])}..{max(w[0xD204])}")
+    vals, _ = run(0, 1)
+    check("SQUARE: two values, +peak and -peak", sorted(set(vals)) == [-8, 7] or sorted(set(vals)) == [-8, 8], f"{sorted(set(vals))}")
+    vals, _ = run(0, 2)
+    rises = sum(b >= a for a, b in zip(vals, vals[1:]))
+    check("RAMP: rises, then snaps back", rises >= len(vals) - 12 and min(vals) <= -7 and max(vals) >= 7, f"{rises}/{len(vals)}")
+    vals, _ = run(0, 3)
+    runs = [len(list(g)) for _, g in itertools.groupby(vals)]
+    check("RANDOM: held values that change once a cycle", len(set(vals)) >= 4 and max(runs) >= 5, f"{len(set(vals))} values")
+
+    print("[pitch envelope]")
+    m = new(); m.set("pitch_env", 12); m.set("volume", 12)
+    m.key = 0x2F; f0 = m.nframe + 1; m.frame(20); m.key = None
+    audf = [v for f in range(f0, m.nframe + 1) for t, a, v in m.frame_writes(f) if a == 0xD200]
+    target = m.get("chromatic", 24)
+    check("a new note starts sharp (smaller AUDF) and lands on pitch within 12 frames",
+          audf[0] <= target - 4 and audf == sorted(audf) and audf[12] == target and audf[-1] == target,
+          f"AUDF {audf[:14]} target {target}")
+    m = new(); m.key = 0x2F; f0 = m.nframe + 1; m.frame(6)
+    audf = [v for f in range(f0, m.nframe + 1) for t, a, v in m.frame_writes(f) if a == 0xD200]
+    check("PITCH ENV 0: on pitch from the first frame", set(audf) == {target}, f"{audf}")
+
+    print("[paddle knob, octave keys]")
+    m = new(); m.set("cur_param", 1)                # VOLUME, boots at 10
+    m.frame(5)
+    v0 = m.get("volume")
+    m.pot = 226; m.frame(3); v1 = m.get("volume")   # 2 counts of jitter
+    m.pot = 0; m.frame(3); v2 = m.get("volume")
+    m.pot = 228; m.frame(3); v3 = m.get("volume")
+    m.pot = 114; m.frame(3); v4 = m.get("volume")
+    check("no paddle / jitter: untouched; full right = 15; full left = 0; middle = 7 or 8",
+          (v0, v1, v2, v3) == (10, 10, 15, 0) and v4 in (7, 8), f"{(v0, v1, v2, v3, v4)}")
+    m.set("cur_param", 3); m.pot = 0; m.frame(3)
+    check("the paddle respects each param's range (CLOCK max 2)", m.get("clock15") == 2)
+    m = new()
+    tap_key(m, 0x37); o1 = m.get("octave"); tap_key(m, 0x36); tap_key(m, 0x36); o2 = m.get("octave")
+    for _ in range(4):
+        tap_key(m, 0x36)
+    check("> and < step OCTAVE (capped at +0 in NORMAL, floor -2); the selection stays",
+          (o1, o2, m.get("octave"), m.get("cur_param")) == (2, 0, 0, 0), f"{(o1, o2, m.get('octave'))}")
+
+    print("[disk: a SYN1 bank spreads into the current layout]")
+    m = new()
+    buf = m.L["disk_buf"] + 4
+    old = [[(s * 20 + i) & 15 for i in range(18)] for s in range(4)]
+    for s_ in range(4):
+        for i in range(18):
+            m.cpu.mem[buf + s_ * 18 + i] = old[s_][i]
+    m.call("dld_spread")
+    got = [list(m.cpu.mem[buf + s_ * 21: buf + s_ * 21 + 21]) for s_ in range(4)]
+    want = [o[:15] + [0, 0, 0] + o[15:] for o in old]
+    check("4 x 18 -> 4 x 21: new params 0, TEMPO/DRUM/RHYTHM moved up", got == want)
+
+    print("[display: NOTE field, envelope picture, focus bar, drum row]")
+    m = Machine(XEX, LST, display=True); m.frame(40)
+    fb = lambda x, y: m.cpu.mem[m.cpu.mem[m.L["linetab_lo"] + y] + (m.cpu.mem[m.L["linetab_hi"] + y] << 8) + x // 8]
+    peak_row = 71 - 2 * m.get("volume")
+    col = lambda y: [fb(x, y) for x in range(128, 160, 8)]
+    check("envelope picture drawn: base line and a pixel on the peak row",
+          any(col(71)) and any(col(peak_row)) and not any(col(peak_row - 2)), f"peak row {peak_row}: {col(peak_row)}")
+    before = [col(y) for y in range(40, 72)]
+    m.set("atk_rate", 12); m.frame(6)
+    check("it redraws when ATTACK changes", [col(y) for y in range(40, 72)] != before)
+    m.key = 0x2F; m.frame(4)
+    d1 = m.get("prev_dnote")
+    m.key = 0x36; m.frame(1); m.key = 0x2F; m.frame(6)        # octave down while "holding"
+    d2 = m.get("prev_dnote"); m.key = None; m.frame(4)
+    check("NOTE field shows the sounding note (an OCTAVE change waits for the next key)", (d1, d2, m.get("prev_dnote")) == (24, 12, 0xFF),
+          f"{(d1, d2, m.get('prev_dnote'))}")
+    m.set("seq_notes", 9, 0); m.set("seq_len", 2); m.set("tempo", 0)
+    tap_console(m, 1); m.frame(4)
+    check("... and shows the sequencer's note when no key is down", m.get("prev_dnote") == m.get("octave") * 12 + 9,
+          f"{m.get('prev_dnote')}")
+    tap_console(m, 1)
+    m.set("seq_drum", 2, 3); m.set("cur_param", m.L["PG2BASE"])
+    hidden = 0
+    for _ in range(40):
+        m.frame()
+        if m.get("rd_lbl") <= m.get("cur_param") and m.get("pm_prevp") != 0xFF:
+            hidden += 1
+    kglyph = [m.cpu.mem[0xE000 + 0x2B * 8 + i] for i in range(8)]     # ROM font is absent offline: zeros
+    check("focus bar stays hidden until its label is drawn", hidden == 0 and m.get("pm_prevp") == m.L["PG2BASE"],
+          f"{hidden} early frames, bar on {m.get('pm_prevp')}")
+    check("grid redraw finished (both rows)", m.get("seq_dirty") == 0)
+
+
+def swing_accent():
+    print("[SWING: odd steps come late, the bar keeps its length]")
+    def ticks(sw, frames=600):
+        """frame numbers on which each step plays -> ([even-step frames], [odd-step frames])"""
+        m = new(); m.set("tempo", 5); m.set("swing", sw); m.set("seq_len", 16)
+        _start(m)
+        ev, od, last = [], [], m.get("seq_pos")
+        for f in range(frames):
+            m.frame(); p = m.get("seq_pos")
+            if p != last:
+                (od if last & 1 else ev).append(f)
+                last = p
+        return ev, od
+    def lag(ev, od):
+        """mean of (odd step's frame - the even step before it), in frames"""
+        d = [o - max(e for e in ev if e < o) for o in od if any(e < o for e in ev)]
+        return sum(d) / len(d)
+    e0, o0 = ticks(0); e1, o1 = ticks(10)
+    step = 750 / 80
+    check("SWING 0: an odd step falls one step after the even one", abs(lag(e0, o0) - step) < 0.6,
+          f"{lag(e0, o0):.2f} frames, step {step:.2f}")
+    want = step * (1 + 10 * 8 / 256)
+    check("SWING 10: odd steps come 10/32 of a step later", abs(lag(e1, o1) - want) < 0.8,
+          f"{lag(e1, o1):.2f} frames, want {want:.2f}")
+    check("... the even steps stay on the grid (same count, same frames +-1)",
+          len(e0) == len(e1) and all(abs(a - b) <= 1 for a, b in zip(e0, e1)),
+          f"{len(e0)} / {len(e1)} even steps")
+    m = new(); m.set("tempo", 5); m.set("swing", 15)
+    tap_console(m, 2)                               # count-in: 16 un-swung ticks
+    fr, c0 = [], m.get("seq_cnt")
+    for f in range(200):
+        m.frame(); c = m.get("seq_cnt")
+        if c != c0:
+            fr.append(f); c0 = c
+        if c == 0:
+            break
+    gaps = [b - a for a, b in zip(fr, fr[1:])]
+    check("the count-in is not swung", gaps and max(gaps) - min(gaps) <= 1, f"gaps {gaps}")
+
+    print("[ACCENT: OPTION marks a step; unmarked steps play 3 levels down]")
+    m = new()
+    tap_console(m, 2); tap_console(m, 1)            # step entry
+    m.consol = 4; m.frame(2)
+    sus = m.get("sustain_ped")
+    m.key = 0x2F; m.frame(3); m.key = None; m.frame(3)
+    m.consol = 0; m.frame(2)
+    tap_key(m, 0x2E); tap_key(m, 0x1F)
+    m.consol = 4; m.frame(2); m.key = 0x18; m.frame(3); m.key = None; m.frame(3); m.consol = 0; m.frame(2)
+    st = ([m.get("seq_notes", i) for i in range(4)], [m.get("seq_drum", i) for i in range(4)])
+    check("step entry: OPTION+note -> mark, plain note -> none, drum steps keep their sound",
+          st == ([0, 2, 0xFF, 0xFF], [0x80, 0, 1, 0x82]), str(st))
+    check("OPTION is not the sustain pedal while record is armed", sus == 0, f"sustain_ped {sus}")
+    tap_console(m, 2)                               # disarm
+    m.consol = 4; m.frame(2)
+    check("... and is again once disarmed", m.get("sustain_ped") == 1)
+    m.consol = 0; m.frame(2)
+
+    def levels(drum):
+        """peak AUDC volume of the sequencer's voice on step 0 and step 1"""
+        m = new(); m.set("tempo", 3); m.set("volume", 10); m.set("atk_rate", 0)
+        m.set("seq_len", 2); m.set("seq_notes", 0, 0); m.set("seq_notes", 4, 1)
+        for i, v in enumerate(drum):
+            m.set("seq_drum", v, i)
+        _start(m)
+        peak, att, last = {}, {}, None
+        for _ in range(40):
+            m.frame()
+            stp = (m.get("seq_pos") - 1) % 2        # the step that is sounding
+            v = m.get("seq_voice")
+            if v == 0xFF:
+                continue
+            att[stp] = m.get("vatt", v)
+            for t, a, val in m.frame_writes():
+                if a == 0xD201 + 2 * v:
+                    peak[stp] = max(peak.get(stp, 0), val & 15)
+        return peak, att, m
+    pk, at, m = levels([0x80, 0])
+    check("accented step at VOLUME (10), the other at 7", pk == {0: 10, 1: 7} and at == {0: 0, 1: 3},
+          f"peak {pk} vatt {at}")
+    pk, at, m = levels([0, 0])
+    check("a pattern with no marks plays every step at VOLUME", pk == {0: 10, 1: 10}, f"peak {pk} vatt {at}")
+    pk, at, m = levels([0x80, 0])
+    tap_console(m, 1)                               # stop, then a live key on every voice
+    lv = []
+    for k in (0x2F, 0x2E, 0x2A, 0x28):
+        m.key = k; m.frame(3)
+        lv.append(m.get("vatt", m.get("held_voice")))
+        m.key = None; m.frame(3)
+    check("a live note is never attenuated", lv == [0, 0, 0, 0], str(lv))
+    m = new(); m.set("seq_len", 4); m.set("seq_drum", 0x81, 0); m.set("drum_dec", 6)
+    m.key = 0x36 | 0x40; m.frame(3); m.key = None; m.frame(3)
+    check("CLEAR wipes the marks with the drum lane", [m.get("seq_drum", i) for i in range(16)] == [0] * 16)
+
+
+def transpose():
+    print("[TRANSPOSE: key X, a piano key re-roots the playing pattern]")
+    m = new(); m.set("tempo", 8); m.set("seq_len", 2); m.set("seq_notes", 0, 0); m.set("seq_notes", 7, 1)
+    base = m.get("octave_base", m.get("octave"))
+    _start(m)
+    tap_key(m, 0x16)
+    check("X switches TRANSPOSE mode on", m.get("seq_xmode") == 1)
+    m.key = 0x2A; m.frame(3)                        # E = +4
+    hv = m.get("held_voice")
+    m.key = None; m.frame(3)
+    seen = set()
+    for _ in range(40):
+        m.frame(); v = m.get("seq_voice")
+        if v != 0xFF:
+            seen.add(m.get("voice_note", v))
+    check("the key sets the root and does not sound", m.get("seq_xpose") == 4 and hv == 0xFF, f"xpose {m.get('seq_xpose')} held_voice {hv}")
+    check("the pattern plays 4 semitones up", seen == {base + 4, base + 11}, f"{sorted(seen)} base {base}")
+    tap_key(m, 0x16)
+    m.key = 0x2F; m.frame(3); hv = m.get("held_voice"); m.key = None; m.frame(3)
+    check("mode off: keys play again, the transposition stays",
+          m.get("seq_xmode") == 0 and hv != 0xFF and m.get("seq_xpose") == 4, f"held_voice {hv} xpose {m.get('seq_xpose')}")
+    tap_key(m, 0x16); tap_console(m, 1)             # mode on, clock stopped
+    m.key = 0x2E; m.frame(3); hv = m.get("held_voice"); m.key = None; m.frame(3)
+    check("stopped: a key plays live even in TRANSPOSE mode", hv != 0xFF and m.get("seq_xpose") == 4)
+    m.key = 0x36 | 0x40; m.frame(3); m.key = None; m.frame(3)
+    check("CLEAR resets the transposition", m.get("seq_xpose") == 0)
+    m.set("seq_xpose", 5); tap_console(m, 2)
+    check("arming record resets it (you record at the pitch you play)", m.get("seq_xpose") == 0)
+    m = new(display=True); m.set("cur_param", 19); m.frame(60)
+    tap_key(m, 0x16); m.frame(20)
+    check("the badge is drawn on the sequencer page", m.get("prev_sx") == 0x80, f"prev_sx {m.get('prev_sx'):#x}")
+    m = new(); m.set("tempo", 8); m.set("seq_len", 1); m.set("seq_notes", 16, 0); m.set("seq_xpose", 16)
+    m.set("octave", 4); m.set("clock15", 2)
+    _start(m); top = set()
+    for _ in range(20):
+        m.frame(); v = m.get("seq_voice")
+        if v != 0xFF:
+            top.add(m.get("voice_note", v))
+    check("the top of the range is clamped to the note table", top == {64}, str(top))
+
+
+def fuzz(seed, nfr, display=False):
+    rnd = random.Random(seed)
+    m = Machine(XEX, LST, display=display)
+    cpu, mem, L = m.cpu, m.cpu.mem, m.L
+    NP = L["NPARAM"]
+    paddr = [mem[L["param_lo"] + i] | (mem[L["param_hi"] + i] << 8) for i in range(NP)]
+    PMAX = [mem[L["param_max"] + i] for i in range(NP)]
+    # RAM the program may write: zp pointers, stack, page 6, framebuffer, linetab +
+    # preset bank, PM area, hardware, and the OS shadows it sets
+    ok = bytearray(65536)
+    for a, b in ((0xCB, 0xD0), (0x100, 0x1FF), (0x600, 0x6FF), (0x4000, 0x5FFF), (0x6000, 0x61D3), (0x6800, 0x68FF),
+                 (0x6B00, 0x6FFF), (0xD000, 0xD40F), (0x4D, 0x4D), (0x10, 0x10), (0x200, 0x201),
+                 (0x22F, 0x231), (0x26F, 0x26F), (0x2C0, 0x2C8), (0x2DB, 0x2DB), (0x2F0, 0x2F0)):
+        for i in range(a, b + 1):
+            ok[i] = 1
+    stray = []
+    raw_w = cpu.w
+
+    def guarded(a, v):
+        if not ok[a]:
+            stray.append((m.nframe, hex(cpu.pc), hex(a), v))
+        raw_w(a, v)
+    cpu.w = guarded
+    errs, first = collections.Counter(), {}
+
+    def err(k, d=""):
+        errs[k] += 1
+        first.setdefault(k, (m.nframe, d))
+    pk = [0] * 16
+    held_for = heard = 0
+    last_key = None
+    kt = ct = st = 0
+    maxcyc = 0
+    for f in range(nfr):
+        if kt <= 0:
+            r = rnd.random()
+            if r < 0.35:
+                m.key = None
+            elif r < 0.70:
+                m.key = rnd.choice(PIANO)
+            elif r < 0.80:
+                m.key = rnd.choice(PLAIN)
+            elif r < 0.88:
+                m.key = rnd.choice(SHIFT) | 0x40
+            elif r < 0.95:
+                m.key = rnd.choice(ARROWS) | rnd.choice([0, 0x80])
+            else:
+                m.key = rnd.choice(OTHER)
+            kt = rnd.choice([1, 2, 3, 6, 12, 30, 60])
+        kt -= 1
+        if ct <= 0:
+            m.consol = rnd.choice([0] * 12 + [1, 2, 4, 4, 3, 5])
+            ct = rnd.choice([1, 3, 8, 40])
+        ct -= 1
+        if st <= 0:
+            m.stick = rnd.choice([0x0F] * 6 + [0x0E, 0x0D, 0x0B, 0x07, 0x0A, 0x06, 0x09, 0x05])
+            m.trig = rnd.choice([1, 1, 1, 0])
+            if rnd.random() < 0.15 and (f % 1500) < 1100:
+                m.pot = rnd.randrange(0, 229)       # someone turns the paddle (not in the
+                                                    # quiet phase: it could turn RHYTHM up)
+            st = rnd.choice([1, 2, 5, 20, 45])
+        st -= 1
+        quiesce = (f % 1500) >= 1100
+        if quiesce:
+            m.key = None; m.consol = 0; m.stick = 0x0F; m.trig = 1
+            if (f % 1500) == 1100:
+                m.set("seq_play", 0); m.set("seq_rec", 0); m.set("drum_beat", 0)
+        sp0 = cpu.sp
+        m.frame()
+        maxcyc = max(maxcyc, cpu.cycles - m.t0)
+        fw = m.frame_writes()
+        m.writes.clear()
+        seen = collections.defaultdict(set)
+        for t, a, v in fw:
+            pk[a - 0xD200] = v
+            seen[a].add(v)
+            if a > 0xD208 and not (a == 0xD20A or (a == 0xD20F and v == 3)):
+                err("stray POKEY write", f"{a:04X}={v:02X}")
+        if cpu.sp != sp0:
+            err("stack drift", f"{sp0:02X}->{cpu.sp:02X}")
+        for a, vs in seen.items():
+            if a <= 0xD208 and len(vs) > 1:
+                err("two values in one frame", f"{a:04X} {sorted(vs)}")
+        for i in range(NP):
+            if mem[paddr[i]] > PMAX[i]:
+                err("param out of range", f"p{i}={mem[paddr[i]]}")
+        clk = m.get("clock15")
+        if clk < 2 and m.get("octave") > 2:
+            err("octave above +0 in an 8-bit mode")
+        for nm in ("held_voice", "seq_voice"):
+            v = m.get(nm)
+            if v != 0xFF and v > (1 if clk == 2 else 3):
+                err(nm + " out of range", str(v))
+        if m.get("seq_pos") > 15 or m.get("seq_wpos") > 15 or m.get("seq_len") > 16:
+            err("sequencer index out of range")
+        for i in range(4):
+            if m.get("voice_level", i) > 15 or m.get("voice_phase", i) > 4:
+                err("voice state out of range")
+            if m.get("voice_phase", i) and m.get("voice_count", i) == 0:
+                err("voice_count 0 (a 255-frame stall)")
+        for nm in ("arp_timer", "porta_timer", "dbeat_cnt", "rep_timer"):
+            if m.get(nm) == 0:
+                err(nm + " = 0 (wraps to 255)")
+        want = [0x00, 0x01, 0x78][clk]
+        hpf, drum = m.get("hpf_cut"), m.get("drum_dec")
+        if clk < 2 and hpf:
+            want |= 4 | (0 if drum else 2)
+            if pk[5] & 15 or (not drum and pk[7] & 15):
+                err("HPF clock channel audible")
+            cut = (16 - hpf) * 4
+            if m.get("lfo_dest") == 2 and m.get("lfo_depth"):
+                lv = m.get("lfo_val")
+                cut = max(1, cut + (lv - 256 if lv > 127 else lv))
+            if pk[4] != cut or (not drum and pk[6] != cut):
+                err("HPF clock frequency", f"{pk[4]}/{pk[6]} want {cut}")
+        if pk[8] != want:
+            err("AUDCTL", f"{pk[8]:02X}!={want:02X}")
+        if clk == 2 and ((pk[1] & 15) or (pk[5] & 15)):
+            err("16-bit low channel audible")
+        # a held pitched key must sound on a channel it owns
+        ni, hv = m.get("note_idx"), m.get("held_voice")
+        xmode = m.get("seq_xmode")     # TRANSPOSE mode: a key may re-root the pattern, silently
+        if ni < 17 and not m.get("arp_rate") and m.get("volume") and m.get("sus_level") and not quiesce and not xmode:
+            held_for = held_for + 1 if ni == last_key else 1
+            if held_for == 1:
+                heard = 0
+            ch = (2 * hv + 1) if clk == 2 else hv
+            owned = clk < 2 and ((hpf and ch == 2) or ((hpf or drum) and ch == 3))
+            trem = m.get("lfo_dest") == 1 and m.get("lfo_depth")     # tremolo can dip to 0
+            if hv != 0xFF and m.get("voice_level", hv) and ((pk[2 * ch + 1] & 15) or trem) and not owned:
+                heard += 1
+            if held_for >= 40 and not heard:
+                err("held key silent", f"note {ni} voice {hv} clk{clk} hpf{hpf} drum{drum}")
+                held_for = 0
+        else:
+            held_for = heard = 0
+        last_key = ni
+        if (f % 1500) == 1499:          # 400 quiet frames: everything must be silent
+            for ch in range(4):
+                if pk[2 * ch + 1] & 15:
+                    err("sound left after everything was released", f"ch{ch + 1} AUDC={pk[2 * ch + 1]:02X}")
+    if stray:
+        err("write outside the program's RAM", str(stray[:3]))
+    return errs, first, maxcyc
+
+
+def main(argv):
+    seeds = int(argv[argv.index("--seeds") + 1]) if "--seeds" in argv else 3
+    frames = int(argv[argv.index("--frames") + 1]) if "--frames" in argv else 6000
+    if not (os.path.exists(XEX) and os.path.exists(LST)):
+        raise SystemExit("offline check: build synth.xex / synth.lst first (./build.sh)")
+    boot_and_step_entry()
+    channel_ownership()
+    write_survey()
+    features()
+    swing_accent()
+    transpose()
+    print(f"[chaos fuzz: {seeds} seeds x {frames} frames, engine only; 1 seed with the display code]")
+    for sd in range(1, seeds + 1):
+        errs, first, mc = fuzz(sd, frames)
+        check(f"seed {sd}", not errs, f"max {mc} cycles/frame" if not errs else f"{dict(errs)} first {first}")
+    errs, first, mc = fuzz(101, min(frames, 2000), display=True)
+    check("seed 101 (display code running: no write outside owned RAM)", not errs,
+          f"max {mc} cycles/frame" if not errs else f"{dict(errs)} first {first}")
+    print(f"\n==== offline: {sum(results)}/{len(results)} checks passed ====")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

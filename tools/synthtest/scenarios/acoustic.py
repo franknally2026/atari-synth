@@ -6,6 +6,7 @@ To get a steady tone to analyse we freeze trigger_voices (RTS) and hold a
 voice in SUSTAIN at a known note, then capture ~0.5 s of audio while the
 engine renders it. Each frame is 20 ms (PAL), so `frames=30` ~= 0.6 s.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp, notes
 from ..scenario import (assert_audible_sustained, assert_silent, assert_pitch_hz,
                         assert_octave_up, assert_engine_faithful, assert_modulated,
@@ -16,7 +17,7 @@ from ..harness import PH_SUSTAIN, PH_ATTACK
 def _hold_and_capture(s, name, idx, frames=30, mode=notes.MODE_NORMAL,
                       wave=0, volume=12, lfod=0, lfor=8, detune=0):
     """Hold one voice on absolute chromatic index `idx` and capture audio."""
-    s.set("clock15", mode); s.set("clock_mode", mode); s.poke(0x0689, mode)
+    s.set("clock15", mode); s.set("clock_mode", mode); s.poke(A.prev_clkm, mode)
     s.set("wave", wave); s.set("volume", volume); s.set("sus", 14)
     s.set("lfod", lfod); s.set("lfor", lfor); s.set("detune", detune)
     s.set("vnote", idx, 0); s.set("vlevel", 14, 0)
@@ -127,7 +128,7 @@ def clock_switch_voice_wrap(s, rep):
     s.set("wave", 0); s.set("volume", 13); s.set("sus", 12); s.set("octave", 3)
     # 16-bit mode with the reset SUPPRESSED (prev_clkm == clock15) and a stale
     # last_voice of 3 from a 4-voice session: the trigger must wrap 4->0 itself.
-    s.set("clock15", 2); s.poke(0x0689, 2); s.set("lastv", 3); s.frame(2)
+    s.set("clock15", 2); s.poke(A.prev_clkm, 2); s.set("lastv", 3); s.frame(2)
     with s.held_key(0):
         clip = s.capture("clk_switch_16bit", 30)
     assert_audible_sustained(rep, clip, "16-bit note after NORMAL")
@@ -210,7 +211,7 @@ def detune_beating(s, rep):
         # Re-arm BOTH voices on idx 0 and hold them with the sustain pedal so
         # neither decays across the 50-frame capture (only one voice can be the
         # "held" voice; the pedal keeps the rest sounding).
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("wave", 0); s.set("volume", 10); s.set("sus", 14)
         s.set("lfod", 0); s.set("detune", detune); s.set("sustain_ped", 1)
         for i in range(2):
@@ -250,7 +251,7 @@ def octave_knob_pitch(s, rep):
         # reset_voices idles every voice so the previous note (fast release)
         # can't bleed into this capture and fool the pitch detector.
         s.reset_voices(volume=13)
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("wave", 0); s.set("sus", 12); s.set("rel", 0); s.set("arp", 0)
         s.set("octave", octv)
         with s.held_key(0):
@@ -267,7 +268,7 @@ def volume_loudness(s, rep):
     # VOLUME *param* we let the level equal it (ceiling high, level = vol).
     levels = {}
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 15)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 15)
         for vol in (4, 9, 15):
             s.set("vnote", 24, 0); s.set("vlevel", vol, 0)
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -286,7 +287,7 @@ def envelope_timing_audible(s, rep):
     rep.section("acoustic: ATTACK / RELEASE timing scales with the rate param")
     with s.frozen("trigger_voices"):
         def attack_audio(atk):
-            s.set("clock15", 0); s.poke(0x0689, 0)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0)
             s.set("wave", 0); s.set("volume", 14); s.set("sus", 12)
             s.set("atk", atk); s.set("dec", 0)
             s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
@@ -320,7 +321,7 @@ def lfo_rate_scales(s, rep):
     # keeps cycles short enough to fit the capture window and resolve the rate.
     import numpy as np
     def lfo_rate(lfor):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 0); s.set("volume", 12)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 12)
         s.set("lfod", 2); s.set("lfor", lfor)               # depth 2 -> short triangle
         s.set("vnote", 0, 0); s.set("vlevel", 12, 0)        # idx 0: big AUDF -> clean wobble
         s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -340,7 +341,7 @@ def arpeggiator(s, rep):
     asserted both on the per-voice note state AND acoustically (several
     distinct pitches heard over time)."""
     rep.section("acoustic: arpeggiator cycles a chord")
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     s.set("wave", 0); s.set("volume", 13); s.set("sus", 10)
     s.set("lfod", 0); s.set("detune", 0); s.set("octave", 2)
     s.set("atk", 0); s.set("dec", 0); s.set("rel", 2)
@@ -376,7 +377,7 @@ def chord_distinct_pitches(s, rep):
     rep.section("acoustic: simultaneous chord = distinct tones in the mix")
     triad = [(0, "C"), (4, "E"), (7, "G")]   # NORMAL idx 0/4/7 = ~262/330/391 Hz
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("wave", 0); s.set("volume", 12); s.set("sus", 14)
         s.set("lfod", 0); s.set("detune", 0)
         for i, (idx, _) in enumerate(triad):

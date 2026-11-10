@@ -14,6 +14,7 @@ Generators:
 Invariant: enabling effects must never silence the synth or collapse a held
 note (the bug class that started this).
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp, notes
 from ..scenario import (assert_audible_sustained, all_pairs, DEFAULT_AXES,
                         CURATED_PRESETS)
@@ -30,7 +31,7 @@ def _apply(s, params):
     for k in ("wave", "volume", "sus", "rel", "atk", "dec", "lfod", "lfor",
               "detune", "arp", "octave", "clock15"):
         s.set(k, d[k])
-    s.poke(0x0689, d["clock15"])          # prev_clkm = clock_mode (suppress reset)
+    s.poke(A.prev_clkm, d["clock15"])          # prev_clkm = clock_mode (suppress reset)
 
 
 def curated_presets(s, rep):
@@ -71,7 +72,7 @@ def arp_plus_effects(s, rep):
     """Arpeggiator stacked with vibrato + detune: still cycles audible notes
     (effects don't break the arp path)."""
     rep.section("combos: ARP + vibrato + detune together")
-    s.set("clock15", 0); s.poke(0x0689, 0)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
     s.set("wave", 0); s.set("volume", 13); s.set("sus", 12)
     s.set("atk", 0); s.set("dec", 0); s.set("rel", 1)
     s.set("lfod", 8); s.set("lfor", 8); s.set("detune", 10); s.set("octave", 1)
@@ -109,7 +110,7 @@ def effects_on_chord(s, rep):
     rep.section("combos: effects on a real chord (C/E/G + LFO + detune)")
     triad = [(0, "C"), (4, "E"), (7, "G")]      # NORMAL idx 0/4/7 ~ 262/330/391 Hz
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("wave", 0); s.set("volume", 12); s.set("sus", 14)
         s.set("lfod", 5); s.set("lfor", 6); s.set("detune", 6)
         for i, (idx, _) in enumerate(triad):

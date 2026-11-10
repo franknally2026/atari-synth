@@ -100,14 +100,23 @@ def nearest_et(freq):
     return (f"{_SEMI[midi % 12]}{octave}", midi, cents(freq, ref))
 
 
+def asm_lines():
+    """Every source line: synth.asm plus the files it includes (src/*.asm)."""
+    import glob
+    out = []
+    for path in [ASM] + sorted(glob.glob(os.path.join(os.path.dirname(ASM), "src", "*.asm"))):
+        with open(path) as f:
+            out += f.readlines()
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Tables parsed from synth.asm (.byte rows under a label until the next label).
 # ---------------------------------------------------------------------------
 def _parse_byte_table(label, _cache={}):
     if label in _cache:
         return _cache[label]
-    with open(ASM) as f:
-        lines = f.readlines()
+    lines = asm_lines()
     vals, capturing = [], False
     label_re = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\b')
     for line in lines:

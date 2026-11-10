@@ -7,13 +7,14 @@ keys (START=play, SELECT=record), independent of the scanned key matrix; note
 entry is driven by poking note_idx with read_keyboard frozen (the cooked bridge
 KEY can't hold a key). All addresses come from VARS / synth.asm.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp, notes
 from ..harness import VARS
 
-REC_LATCH = 0x06B4
-SEQ_DIRTY = 0x06AA
-PREV_SPOS = 0x06A7      # last-drawn head cache (invalidate to force a head redraw)
-DRUM_LEVEL = 0x06BE
+REC_LATCH = A.rec_latch
+SEQ_DIRTY = A.seq_dirty
+PREV_SPOS = A.prev_spos      # last-drawn head cache (invalidate to force a head redraw)
+DRUM_LEVEL = A.drum_level
 SCAN_GRID = 56          # step-cell scanline
 SCAN_HEAD = 48          # play/write-head scanline
 
@@ -25,7 +26,8 @@ def _cell_col(step):
 
 def _clear_pattern(s):
     for i in range(16):
-        s.set("seq_notes", 0xFF, i)
+        s.set("seq_notes", 0xFF, i); s.set("seq_drum", 0, i)
+    s.poke(A.seq_cnt, 0); s.poke(A.drum_latch, 0xFF)
 
 
 def _show_seq_page(s):
@@ -33,7 +35,7 @@ def _show_seq_page(s):
     redraw from the current seq state. cur_param drives the page, but `page`
     catches up a few frames later (input auto-repeat lag), so poll until page==1
     before invalidating the grid/head caches and re-blitting."""
-    s.set("curparam", 16)                       # TEMPO -> sequencer screen (page 2)
+    s.set("curparam", A.PG2BASE)                       # TEMPO -> sequencer screen (page 2)
     for _ in range(24):
         s.frame(1)
         if s.get("page") == 2:
@@ -79,7 +81,7 @@ def multi_step_playback(s, rep):
     rep.section("sequencer: multi-step playback cycles + triggers notes")
     pattern = [0, 0xFF, 4, 0xFF, 7, 0xFF, 12, 0xFF] + [0xFF] * 8
     s.set("octave", 2); s.set("lastv", 3)
-    s.step_seq(pattern, tempo=12)
+    s.step_seq(pattern, tempo=4)
     seen_pos, fired = set(), set()
     for _ in range(170):                  # ~10 frames/step * 16 steps + margin
         before = [s.get("vnote", i) for i in range(4)]
@@ -123,7 +125,7 @@ def loop_length_wraps(s, rep):
     for i, n in enumerate((0, 2, 4)):
         s.set("seq_notes", n, i)
     s.set("seq_len", 3); s.set("seq_rec", 0)
-    s.set("tempo", 12); s.set("seq_timer", 1); s.set("seq_pos", 0); s.set("seq_play", 1)
+    s.set("tempo", 4); s.set("seq_timer", 1); s.set("seq_pos", 0); s.set("seq_play", 1)
     seen = set()
     for _ in range(40):
         s.frame(1); seen.add(s.get("seq_pos"))
@@ -135,8 +137,8 @@ def realtime_record(s, rep):
     """SELECT alone = real-time record: a held note is captured as ONE struck
     note + tie markers (not re-struck each step), gaps stay rests."""
     rep.section("sequencer: real-time recording (held note -> struck + ties)")
-    s.set("curparam", 16); s.frame(6)
-    s.set("tempo", 8); s.set("octave", 2)
+    s.set("curparam", A.PG2BASE); s.frame(6)
+    s.set("tempo", 1); s.set("octave", 2)
     if s.get("seq_play"):
         s.consol(start=True); s.frame(3); s.consol(); s.frame(3)
     if s.get("seq_rec"):
@@ -148,8 +150,9 @@ def realtime_record(s, rep):
     rep.check("SELECT enters real-time record (clock running)",
               s.get("seq_rec") == 1 and s.get("seq_play") == 1,
               f"rec={s.get('seq_rec')} play={s.get('seq_play')}")
+    s.wait_count_in()                              # one bar of clicks, then step 0
     with s.frozen("read_keyboard"):
-        s.set("note_idx", 5)                       # lead-in: lands on step 0
+        s.set("note_idx", 5)                       # last step of the lead-in: lands on step 0
         for _ in range(40):
             s.frame(1)
             if s.get("seq_pos") != 0:
@@ -175,7 +178,7 @@ def tie_sustains_no_reattack(s, rep):
         s.set("seq_notes", 0xFF, i)
     s.set("seq_notes", 4, 0); s.set("seq_notes", 0xFE, 1); s.set("seq_notes", 0xFE, 2)
     s.set("seq_len", 16); s.set("volume", 10); s.set("sus", 8)
-    s.set("atk", 0); s.set("dec", 2); s.set("tempo", 4)
+    s.set("atk", 0); s.set("dec", 2); s.set("tempo", 0)        # 30 BPM: 25 frames a step
     s.set("seq_rec", 0); s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
     lv = []
     for _ in range(70):
@@ -200,7 +203,7 @@ def playback_audible(s, rep):
         s.set("seq_notes", n, st)
     s.set("seq_len", 3); s.set("octave", 0); s.set("lastv", 3)
     s.set("volume", 12); s.set("sus", 12); s.set("atk", 0); s.set("dec", 2); s.set("rel", 1)
-    s.set("seq_rec", 0); s.set("tempo", 12); s.set("seq_pos", 0); s.set("seq_timer", 1)
+    s.set("seq_rec", 0); s.set("tempo", 4); s.set("seq_pos", 0); s.set("seq_timer", 1)
     s.set("seq_play", 1)
     clip = s.capture("seq_playback", 90)
     s.set("seq_play", 0)
@@ -215,7 +218,7 @@ def realtime_arm_clears_and_runs(s, rep):
     pattern is kept so takes layer up; Shift+< (CLEAR) wipes it (see
     proposals.py). Disarming punches out but keeps the loop playing."""
     rep.section("sequencer: SELECT arms real-time record (keeps pattern + runs clock)")
-    s.set("curparam", 16); s.frame(2)
+    s.set("curparam", A.PG2BASE); s.frame(2)
     # the first console edge after an idle console is swallowed, so prime it with a
     # throwaway SELECT cycle, then force a clean disarmed start.
     s.consol(); s.frame(3)
@@ -246,7 +249,7 @@ def realtime_record_monitors_pattern(s, rep):
         s.set("seq_notes", 4, 0)                 # one sustained note, rest is empty
         s.set("seq_len", 8); s.set("octave", 2)
         s.set("volume", 12); s.set("atk", 0); s.set("dec", 2); s.set("sus", 10); s.set("rel", 6)
-        s.set("tempo", 2)                        # slow: step 0 spans ~30 frames
+        s.set("tempo", 0)                        # slow: step 0 spans ~30 frames
         s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1)
         s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
@@ -267,7 +270,7 @@ def realtime_overdub_keeps_existing(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
-        s.set("seq_len", 8); s.set("octave", 2); s.set("tempo", 10)
+        s.set("seq_len", 8); s.set("octave", 2); s.set("tempo", 2)
         s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1)
         s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
@@ -303,7 +306,7 @@ def realtime_record_drum_tap(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
-        s.set("seq_len", 8); s.set("tempo", 8)
+        s.set("seq_len", 8); s.set("tempo", 1)
         s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1)
         s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
@@ -312,12 +315,14 @@ def realtime_record_drum_tap(s, rep):
             s.set("note_idx", 0xFD); s.frame(1)
             s.set("note_idx", 0xFF); s.frame(1)
         s.set("seq_rec", 0)
-        steps = [s.get("seq_notes", i) for i in range(16)]
-    ndrum = steps.count(0xFD)
-    rep.check("real-time drum taps record at least one $FD step", ndrum >= 1, f"steps={steps}")
+        steps = s.peek(A.seq_drum, 16)             # drum taps go to the drum LANE
+        notes = [s.get("seq_notes", i) for i in range(16)]
+    ndrum = steps.count(1)
+    rep.check("real-time drum taps record at least one drum-lane step", ndrum >= 1, f"lane={steps}")
+    rep.check("... and leave the note lane alone", notes == [0xFF] * 16, f"notes={notes}")
     # play the first drum step back -> channel 4 fires
-    pos = steps.index(0xFD) if 0xFD in steps else 0
-    s.set("seq_len", 8); s.set("tempo", 12)
+    pos = steps.index(1) if 1 in steps else 0
+    s.set("seq_len", 8); s.set("tempo", 4)
     s.set("seq_pos", pos); s.set("seq_timer", 1); s.set("seq_play", 1)
     peak = 0
     for _ in range(6):
@@ -335,7 +340,7 @@ def realtime_held_drum_no_tie(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
-        s.set("seq_len", 8); s.set("tempo", 10)
+        s.set("seq_len", 8); s.set("tempo", 2)
         s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1)
         s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
@@ -344,11 +349,13 @@ def realtime_held_drum_no_tie(s, rep):
             s.frame(1)
         s.set("note_idx", 0xFF); s.frame(4)
         steps = [s.get("seq_notes", i) for i in range(16)]
+        lane = s.peek(A.seq_drum, 16)
         s.set("seq_play", 0); s.set("seq_rec", 0)
     s.set("drum_dec", 0); s.poke(DRUM_LEVEL, 0)
-    rep.check("held drum records exactly one $FD (no auto-repeat)",
-              steps.count(0xFD) == 1, f"steps={steps}")
+    rep.check("held drum records exactly one drum-lane step (no auto-repeat)",
+              sum(1 for v in lane if v) == 1, f"lane={lane}")
     rep.check("held drum never becomes a tie ($FE)", steps.count(0xFE) == 0, f"steps={steps}")
+    _clear_pattern(s)
 
 
 def drum_step_sounds_during_record(s, rep):
@@ -360,7 +367,7 @@ def drum_step_sounds_during_record(s, rep):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
         s.set("seq_notes", 0xFD, 2)
-        s.set("seq_len", 8); s.set("tempo", 12)
+        s.set("seq_len", 8); s.set("tempo", 4)
         s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1)
         s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
@@ -380,7 +387,7 @@ def rest_releases_note_on_playback(s, rep):
     s.set("seq_notes", 4, 0)                     # note ... then rests
     s.set("seq_len", 8); s.set("octave", 2)
     s.set("volume", 12); s.set("atk", 0); s.set("dec", 2); s.set("sus", 10); s.set("rel", 1)
-    s.set("seq_rec", 0); s.set("tempo", 6)
+    s.set("seq_rec", 0); s.set("tempo", 1)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
     lv = []
     for _ in range(60):
@@ -445,7 +452,7 @@ def _loud_capture(s, name, frames, warmup=2, tries=4, thresh=4e-3):
     return clip
 
 
-def _rt_record(s, notes_at, tempo=10, drum=False):
+def _rt_record(s, notes_at, tempo=2, drum=False):
     """Real-time record: for each (step, value) in notes_at, hold the key for a few
     frames when the head reaches that step, over one loop. Returns the recorded
     pattern. Used by the acoustic round-trip tests."""
@@ -459,7 +466,9 @@ def _rt_record(s, notes_at, tempo=10, drum=False):
         done = set()
         for _ in range(18 * 16):
             p = s.get("seq_pos")
-            if p in notes_at and p not in done:
+            # strike in the SECOND half of the step before p: recording lands on
+            # the nearest step, and that is p (the first half belongs to p-1)
+            if p in notes_at and p not in done and s.peek(A.tempo_hi) >= 0x80:
                 for _ in range(4):
                     s.set("note_idx", notes_at[p]); s.frame(1)
                 s.set("note_idx", 0xFF)
@@ -470,6 +479,8 @@ def _rt_record(s, notes_at, tempo=10, drum=False):
                 break
         s.frame(2)
         steps = [s.get("seq_notes", i) for i in range(16)]
+        if drum:        # drum keys record on the drum lane: report them as $FD steps
+            steps = [0xFD if d else n for n, d in zip(steps, s.peek(A.seq_drum, 16))]
         s.set("seq_rec", 0)
     return steps
 
@@ -480,7 +491,7 @@ def record_then_playback_melodic_acoustic(s, rep):
     rep.section("sequencer: recorded melodic phrase plays back audibly (PCM)")
     s.set("clock15", 0); s.set("clock_mode", 0); s.set("octave", 0); s.set("drum_dec", 0)
     s.set("volume", 12); s.set("sus", 12); s.set("atk", 0); s.set("dec", 2); s.set("rel", 1)
-    steps = _rt_record(s, {0: 0, 4: 4, 8: 7}, tempo=12)
+    steps = _rt_record(s, {0: 0, 4: 4, 8: 7}, tempo=4)
     rep.check("phrase recorded as struck notes", sorted(v for v in steps if v < 0x10) == [0, 4, 7],
               f"steps={steps}")
     s.set("seq_len", 16); s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
@@ -504,7 +515,7 @@ def held_note_playback_audible_acoustic(s, rep):
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
-        s.set("seq_len", 16); s.set("tempo", 10); s.set("seq_rec", 1); s.set("seq_play", 1)
+        s.set("seq_len", 16); s.set("tempo", 2); s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1); s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
         s.frame(3); s.set("note_idx", 7); s.frame(16 * 14 * 2); s.set("note_idx", 0xFF)
         steps = [s.get("seq_notes", i) for i in range(16)]
@@ -524,7 +535,7 @@ def drum_record_playback_acoustic(s, rep):
     tapped step must fire a percussive noise burst (and only the tapped steps)."""
     rep.section("sequencer: recorded drum pattern plays back as noise hits (PCM)")
     s.set("clock15", 0); s.set("clock_mode", 0); s.set("drum_dec", 2)
-    steps = _rt_record(s, {0: 0xFD, 4: 0xFD, 8: 0xFD, 12: 0xFD}, tempo=10, drum=True)
+    steps = _rt_record(s, {0: 0xFD, 4: 0xFD, 8: 0xFD, 12: 0xFD}, tempo=2, drum=True)
     rep.check("only the 4 tapped steps are drums", steps.count(0xFD) == 4 and steps.count(0xFE) == 0,
               f"steps={steps}")
     s.set("seq_len", 16); s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
@@ -542,19 +553,26 @@ def drum_record_playback_acoustic(s, rep):
 
 
 def armed_record_empty_silent_acoustic(s, rep):
-    """Arming record on an empty pattern with no input must be SILENT — no spurious
-    tone or noise from the running clock."""
-    rep.section("sequencer: armed empty record is silent (PCM)")
+    """Arming record on an empty pattern with no input must leave POKEY SILENT — no
+    spurious tone or noise from the running clock. (The metronome clicks on the
+    console speaker are meant to be heard, so this is checked on POKEY's four
+    channels, not on the mixed audio.)"""
+    rep.section("sequencer: armed empty record leaves every POKEY channel silent")
     s.set("clock15", 0); s.set("clock_mode", 0); s.set("drum_dec", 0)
     with s.frozen("read_keyboard"):
         s.set("note_idx", 0xFF)
         _clear_pattern(s)
-        s.set("seq_len", 16); s.set("tempo", 10); s.set("seq_rec", 1); s.set("seq_play", 1)
+        s.set("seq_len", 16); s.set("tempo", 2); s.set("seq_rec", 1); s.set("seq_play", 1)
         s.set("seq_pos", 0); s.set("seq_timer", 1); s.poke(REC_LATCH, 0xFF); s.set("seq_prevn", 0xFF)
-        clip = s.capture("rt_empty", 80, warmup=2)
+        loud, clicks0 = 0, s.peek(A.click_n)
+        for _ in range(80):
+            s.frame(1)
+            p = s.pokey()
+            loud += any(p[f"AUDC{c}"] & 15 for c in (1, 2, 3, 4))
+        clicks = (s.peek(A.click_n) - clicks0) & 0xFF
         s.set("seq_rec", 0); s.set("seq_play", 0)
-    rep.check("armed empty record produces silence", dsp.rms(clip) < 1.5e-3,
-              f"rms={dsp.rms(clip):.4f}")
+    rep.check("armed empty record: no POKEY channel sounds", loud == 0, f"{loud}/80 frames with a channel on")
+    rep.check("... while the metronome clicks", clicks >= 2, f"{clicks} clicks")
 
 
 SCENARIOS = [
