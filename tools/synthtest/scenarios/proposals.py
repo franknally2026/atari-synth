@@ -256,6 +256,10 @@ def p5_disk_roundtrip(s, rep):
         x.a.device_set("hostfs", readonly=False, fakedisk=True, path1=d)
         x.boot()
         bank0 = x.peek(BANK, 4 * NSAVE)
+        pat0 = ([0, 4, 0xFE, 7, 0xFF, 12, 16, 0xFD] + [0xFF] * 8, [1, 0x80, 0, 0x82, 3, 0, 0, 0] + [0] * 8)
+        for i in range(16):
+            x.set("seq_notes", pat0[0][i], i); x.set("seq_drum", pat0[1][i], i)
+        x.set("seq_len", 8); x.set("swing", 6)
         x.poke(CUR, PRESET_IDX); x.frame(30)
         _shift_key(x, "S", lambda: x.peek(SAVED_FLASH) > 0)
         saved = x.peek(FLASH_MSG)
@@ -268,18 +272,24 @@ def p5_disk_roundtrip(s, rep):
         data = open(os.path.join(d, files[0]), "rb").read() if files else b""
         x.frame(110)
         x.poke(BANK + 0, 3); x.poke(BANK + 1, 1); x.poke(BANK + NSAVE, 2)
+        for i in range(16):
+            x.set("seq_notes", 9, i); x.set("seq_drum", 2, i)
+        x.set("seq_len", 16); x.set("swing", 0)
         _shift_key(x, "G", lambda: x.peek(SAVED_FLASH) > 0)
         loaded = x.peek(FLASH_MSG)
         bank1 = x.peek(BANK, 4 * NSAVE)
+        pat1 = (x.peek(A.seq_notes, 16), x.peek(A.seq_drum, 16), x.get("seq_len"), x.get("swing"))
         cur = (x.get("wave"), x.get("volume"))
     finally:
         x.close()
         shutil.rmtree(d, ignore_errors=True)
     rep.check("save -> WROTE", saved == 1, f"flash_msg={saved}")
-    rep.check("file = 'SYN2' + the 84-byte bank", data[:4] == b"SYN2" and data[4:] == bytes(bank0),
-              f"{len(data)} bytes {data[:4]!r}")
+    want = b"SYN3" + bytes(bank0) + bytes([8, 6]) + bytes(pat0[0]) + bytes(pat0[1])
+    rep.check("file = 'SYN3' + the 84-byte bank + length, SWING, 16 notes, 16 drum-lane bytes (122 bytes)",
+              data == want, f"{len(data)} bytes {data[:4]!r}")
     rep.check("load -> READ", loaded == 2, f"flash_msg={loaded}")
     rep.check("bank restored from disk", bank1 == bank0)
+    rep.check("pattern, loop length and SWING restored from disk", pat1 == (pat0[0], pat0[1], 8, 6), f"{pat1}")
     rep.check("selected slot applied live", cur == (bank0[0], bank0[1]), f"{cur}")
 
 
@@ -290,9 +300,9 @@ def p6_colour_bands_and_players(s, rep):
     dl = Synth.label_addr("dlist")
     body = s.peek(dl, 3 + 3 + 101 + 3 + 89)
     # line 0 = LMS at offset 3 (3 bytes), lines 1..101 at 6.., LMS line 102 at 107
-    l7 = body[6 + 6]
+    # (which lines carry a DLI is checked by features F14)
     l123 = body[110 + 20]
-    rep.check("DLI on scanlines 7 and 123", l7 == 0x8F and l123 == 0x8F, f"{l7:02X} {l123:02X}")
+    rep.check("DLI on scanline 123 (hint strip / keyboard colours)", l123 == 0x8F, f"{l123:02X}")
     rep.check("player DMA on (SDMCTL $3A), players over playfield",
               s.peek(0x022F) == 0x3A and s.peek(0x026F) == 1,
               f"SDMCTL=${s.peek(0x022F):02X} GPRIOR={s.peek(0x026F)}")

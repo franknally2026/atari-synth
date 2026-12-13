@@ -151,7 +151,7 @@ def t6_overrun_costs_no_tick(s, rep):
     ud = Synth.label_addr("update_display")
     # find the main loop's `jsr update_display` and detour it through a delay
     # (~1.3 frames) parked in the unused cassette buffer
-    code = s.peek(lp, 80)
+    code = s.peek(lp, 160)                           # (the loop grows: search well past it)
     at = next(i for i in range(len(code) - 2)
               if code[i] == 0x20 and code[i + 1] == (ud & 0xFF) and code[i + 2] == (ud >> 8))
     stub = [0xA0, 24, 0xA2, 0x00, 0xCA, 0xD0, 0xFD, 0x88, 0xD0, 0xF8, 0x4C, ud & 0xFF, ud >> 8]

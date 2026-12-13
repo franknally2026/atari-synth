@@ -27,6 +27,8 @@ AUDCTL  = $D208         ; POKEY global audio control
 ROMFONT = $E000         ; OS ROM character set (8 bytes/glyph, screen-code index)
 ; DEMO: DLI colour-band hardware registers
 WSYNC   = $D40A         ; wait for horizontal sync (write)
+PALREG  = $D014         ; GTIA PAL flag (read): bits 1-3 = 000 on PAL, 111 on NTSC
+COLPF1  = $D017         ; playfield-1 colour (hi-res: luminance of lit pixels)
 COLPF2  = $D018         ; playfield-2 colour (hi-res: hue of fg + bg)
 NMIEN   = $D40E         ; NMI enable (bit7 = DLI, bit6 = VBI)
 VCOUNT  = $D40B         ; ANTIC vertical line counter (scanline / 2)
@@ -293,6 +295,15 @@ vatt        = V2+$51    ; 4: levels taken off each voice (an unaccented sequence
 seq_att     = V2+$55    ; ... the value for the step being played
 seq_xmode   = V2+$56    ; 1 = TRANSPOSE mode: a key re-roots the playing pattern
 seq_xpose   = V2+$57    ; semitones added to every pattern note (0..16)
+title_add   = V2+$59    ; luminance added to the title bar this frame (beat pulse)
+beat_fl     = V2+$5A    ; frames the beat pulse has left
+kl_prev     = V2+$5B    ; piano key the key light is on ($FF = none)
+ntsc        = V2+$5F    ; 1 = NTSC machine (60 Hz, 1.7898 MHz): see ntsc_init
+ntsc_cnt    = V2+$60    ; NTSC: frames until the next one whose time step is skipped
+disk_ver    = V2+$61    ; disk_load: version digit of the file being read ('1'..'3')
+help_on     = V2+$5C    ; 1 = the help page is shown (HELP or ?; any key leaves)
+help_ln     = V2+$5D    ; help page: next text line to draw
+help_ch     = V2+$5E    ;   ... and the next character in it
 prev_sx     = V2+$58    ; transpose badge as drawn (mode<<7 | amount; $FF = redraw)
 
 NPARAM = 23             ; 0-11 VOICE screen, 12-18 FX/PATCH, 19-22 SEQUENCER

@@ -3,17 +3,29 @@
 ; and within one 1KB block (ANTIC's DL counter is 10-bit).
         org $3C00
 dlist
-        .byte $70,$70,$70       ; 24 blank lines
+        .byte $70,$70,$F0       ; 24 blank lines; DLI -> the title-bar kernel
         .byte $4F               ; LMS + mode F  (scanline 0 = title row)
         .word FB1
-        :6 .byte $0F            ; scanlines 1-6
-        .byte $8F               ; scanline 7 + DLI -> panel colour from scanline 8
-        :94 .byte $0F           ; scanlines 8-101 (102 total from FB1)
+        :29 .byte $0F           ; scanlines 1-29
+        .byte $8F               ; 30  + DLI -> colour band 1 from scanline 31
+        :19 .byte $0F           ; 31-49
+        .byte $8F               ; 50  -> band 2
+        :19 .byte $0F           ; 51-69
+        .byte $8F               ; 70  -> band 3
+        :19 .byte $0F           ; 71-89
+        .byte $8F               ; 90  -> band 4
+        :11 .byte $0F           ; 91-101 (102 total from FB1)
         .byte $4F               ; scanline 102: LMS FB2
         .word FB2
-        :20 .byte $0F           ; scanlines 103-122
-        .byte $8F               ; scanline 123 + DLI -> keyboard colour from HINTSCAN
-        :68 .byte $0F           ; scanlines 124-191 (90 total from FB2)
+        :2 .byte $0F            ; 103-104
+        .byte $8F               ; 105 -> band 5
+        :17 .byte $0F           ; 106-122
+        .byte $8F               ; 123 -> hint strip from HINTSCAN
+        :7 .byte $0F            ; 124-130
+        .byte $8F               ; 131 -> keyboard
+        :51 .byte $0F           ; 132-182
+        .byte $8F               ; 183 -> the keys' front edge, shaded
+        :8 .byte $0F            ; 184-191 (90 total from FB2)
         .byte $41               ; JVB
         .word dlist
 
@@ -61,9 +73,10 @@ hint_d0    .byte "TAB=NEXT PAGE   OPTION=HOLD",$FF   ; default (27 chars)
 hint_d1    .byte "START=PLAY SEL=REC X=XPOSE SH+<=CLEAR",$FF ; sequencer page (37)
 hint_d2    .byte "RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD",$FF ; PRESET selected (37)
 hint_d3    .byte "SPACE=REST  BKSP=UNDO  OPTION=ACCENT",$FF ; step entry (35 chars)
-hint_lo    .byte <hint_d0,<hint_d1,<hint_d2,<hint_d3
-hint_hi    .byte >hint_d0,>hint_d1,>hint_d2,>hint_d3
-hint_col   .byte 6,1,1,2                       ; centre col per hint = (40-len)/2
+hint_d4    .byte "ANY KEY = BACK TO THE PANEL",$FF   ; help page (27 chars)
+hint_lo    .byte <hint_d0,<hint_d1,<hint_d2,<hint_d3,<hint_d4
+hint_hi    .byte >hint_d0,>hint_d1,>hint_d2,>hint_d3,>hint_d4
+hint_col   .byte 6,1,1,2,6                       ; centre col per hint = (40-len)/2
 
 ; PRESET slot names (5 cells, space-padded so they overwrite cleanly) + SAVED flash
 txt_saved  .byte "SAVED",$FF

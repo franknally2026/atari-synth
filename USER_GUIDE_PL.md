@@ -35,7 +35,8 @@ klawiaturze i wykonuj kolejne kroki.
 
 ## 1. Uruchamianie
 
-Wczytaj `synth.xex` na Atari 8-bit w wersji **PAL** (albo `./build.sh run`, żeby
+Wczytaj `synth.xex` na Atari 8-bit — program jest robiony pod **PAL**; na NTSC
+działa z drobnymi różnicami w stroju — (albo `./build.sh run`, żeby
 uruchomić emulator). Panelem sterowania kieruje **joystick w porcie 1** — albo
 zamiast niego użyj **klawiszy strzałek** i skrótów literowych, więc wystarczy sama
 klawiatura. Jeśli masz **wiosełko (paddle)**, podłącz je do portu 1 — będzie
@@ -430,15 +431,17 @@ RHYTHM.
 
 **Trzymaj presety na dysku.** Sloty są w pamięci, więc znikają po wyłączeniu
 Atari. Gdy zaznaczony jest **PRESET**:
-- **Shift+S** zapisuje wszystkie cztery sloty do pliku `D:SYNTH.PRE`;
+- **Shift+S** zapisuje wszystkie cztery sloty **oraz sekwencję** (razem ze
+  SWING i akcentami) do pliku `D:SYNTH.PRE`;
 - **Shift+G** wczytuje je z powrotem (wybrany slot od razu gra).
 
 Pole PRESET mignie napisem `WROTE` (zapisano), `READ` (wczytano) albo `ERROR`
 (błąd). Potrzebna jest stacja dysków i DOS (np. uruchom DOS 2.5 i z niego wczytaj
 syntezator). Na czas pracy stacji dźwięk na chwilę milknie. Bez dysku zobaczysz
 po prostu `ERROR` — sloty zostają bez zmian. Plik `SYNTH.PRE` zapisany starszą
-wersją nadal się wczytuje; jego brzmienia dostają LFO DEST = PITCH,
-LFO SHAPE = TRIANG i PITCH ENV = OFF.
+wersją nadal się wczytuje (bez sekwencji — ta w pamięci zostaje); brzmienia z
+najstarszych plików dostają LFO DEST = PITCH, LFO SHAPE = TRIANG i
+PITCH ENV = OFF.
 
 ---
 
@@ -450,6 +453,8 @@ LFO SHAPE = TRIANG i PITCH ENV = OFF.
 - `1` / `4` / `8` — uderzenie perkusji: werbel / stopa / hi-hat (wymaga DRUM > 0)
 - `<` / `>` (bez Shift) — OCTAVE w dół / w górę, z dowolnego miejsca
 - `X` — włącz / wyłącz tryb TRANSPOSE (klawisz przesuwa wtedy grającą sekwencję)
+- **HELP** albo **`?`** — pokaż wszystkie klawisze na ekranie (dowolny klawisz
+  wraca do panelu)
 
 **Klawiatura — nawigacja (działa bez joysticka)**
 - Klawisze strzałek — góra/dół wybierają regulator, lewo/prawo regulują

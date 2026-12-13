@@ -19,7 +19,58 @@ feat_init
         lda #$FF
         sta drum_latch
         sta env_sig             ; envelope picture: draw on the first idle frame
+; NTSC: the machine runs 60 frames a second on a 1.7898 MHz clock (PAL: 50 and
+; 1.7734). Everything timed in frames (envelopes, LFO, tempo, arpeggio, glide,
+; drums) would run 20 % fast and the 16-BIT notes 16 cents sharp. So on NTSC
+; the main loop skips the time step of every 6th frame (5 of 6 = 50 a second on
+; average) and the 16-bit divider table is replaced. The 8-bit clock modes stay
+; 16 cents sharp: their dividers are too coarse for a correction that small.
+ntsc_init
+        lda PALREG
+        and #$0E
+        beq ni_done             ; PAL
+        lda #1
+        sta ntsc
+        lda #6
+        sta ntsc_cnt
+        ldx #64
+ni_copy
+        lda chrom16n_lo,x
+        sta chrom16_lo,x
+        lda chrom16n_hi,x
+        sta chrom16_hi,x
+        dex
+        bpl ni_copy
+ni_done
         rts
+; C set <=> this frame's time step is to be skipped (NTSC, every 6th frame)
+ntsc_skip
+        lda ntsc
+        beq ns_no
+        dec ntsc_cnt
+        bne ns_no
+        lda #6
+        sta ntsc_cnt
+        sec
+        rts
+ns_no
+        clc
+        rts
+; 16-bit chromatic dividers for the NTSC clock: n = round(1789772.5 / (2 f) - 7)
+chrom16n_lo
+        .byte $6B,$6B,$96,$EA,$64,$03,$C4,$A5,$A4,$C0,$F8,$49
+        .byte $B2,$32,$C8,$72,$2F,$FE,$DE,$CF,$CF,$DD,$F8,$21
+        .byte $55,$96,$E0,$35,$94,$FB,$6C,$E4,$64,$EB,$79,$0D
+        .byte $A7,$47,$ED,$97,$46,$FA,$B2,$6E,$2E,$F2,$B9,$83
+        .byte $50,$20,$F3,$C8,$A0,$7A,$56,$34,$14,$F5,$D9,$BE
+        .byte $A5,$8D,$76,$61,$4C
+chrom16n_hi
+        .byte $35,$32,$2F,$2C,$2A,$28,$25,$23,$21,$1F,$1D,$1C
+        .byte $1A,$19,$17,$16,$15,$13,$12,$11,$10,$0F,$0E,$0E
+        .byte $0D,$0C,$0B,$0B,$0A,$09,$09,$08,$08,$07,$07,$07
+        .byte $06,$06,$05,$05,$05,$04,$04,$04,$04,$03,$03,$03
+        .byte $03,$03,$02,$02,$02,$02,$02,$02,$02,$01,$01,$01
+        .byte $01,$01,$01,$01,$01
 
 ; ----------------------------------------------------------------------------
 ;  Tempo clock: a 16-bit phase accumulator. TEMPO picks the BPM (bpm_tab); a
@@ -460,6 +511,18 @@ sq_cnt1
         dec seq_cnt
         rts
 sq_step
+        lda seq_pos             ; beat pulse: the title bar brightens on every
+        and #3                  ; beat, more on the first step of the pattern
+        bne sq_nopulse
+        ldy #4
+        lda seq_pos
+        bne sq_pulse
+        ldy #6
+sq_pulse
+        sty title_add
+        lda #3
+        sta beat_fl
+sq_nopulse
         lda #0
         sta seq_first
         lda #1                  ; tell drum_beat_tick a step boundary passed
@@ -1403,4 +1466,301 @@ ln_one
 ln_next
         dec ln_dx
         bne ln_col
+        rts
+
+; ----------------------------------------------------------------------------
+;  Colour. GR.8 has one hue per scanline, so the colour comes from display-list
+;  interrupts: a kernel recolours each of the 16 lines of the title bar and the
+;  level meters, and one DLI per panel row starts a new band. Each DLI finds
+;  its band from VCOUNT (not a counter), so an overrun frame cannot shift the
+;  bands. Every register used is saved (the main loop is interrupted mid-draw).
+;  Cost: 17 lines of WSYNC at the top + 8 DLIs of about one line each =
+;  ~2800 cycles a frame.
+; ----------------------------------------------------------------------------
+KEYL_COL = $36          ; key light: the live key (orange)
+SEQL_COL = $88          ; ... the sequencer's note (blue)
+
+dli_h
+        pha
+        txa
+        pha
+        ldx VCOUNT
+        cpx #16
+        bcc dli_top
+        lda dli_bg-16,x
+        sta WSYNC
+        sta COLPF2
+        lda dli_fg-16,x
+        sta COLPF1
+        pla
+        tax
+        pla
+        rti
+dli_top                         ; fired on the last blank line: the title bar
+        ldx #0                  ; (scanlines 0-7, brighter on a beat) ...
+        clc
+dt_l
+        lda title_bg,x
+        adc title_add           ; (C stays clear: cpx below, X < 8)
+        sta WSYNC
+        sta COLPF2
+        inx
+        cpx #8
+        bne dt_l
+dt_m                            ; ... the meters (8-15) and the first panel
+        lda title_bg,x          ; band (entry 16)
+        sta WSYNC
+        sta COLPF2
+        lda title_fg,x
+        sta COLPF1
+        inx
+        cpx #17
+        bne dt_m
+        pla
+        tax
+        pla
+        rti
+;                 title bar (0-7)                  meters (8-15)                  band 0
+title_bg
+        .byte $70,$82,$94,$96,$96,$94,$82,$70,  $00,$C0,$C0,$C0,$C0,$C0,$00,$00,  $80
+title_fg                        ; (the title lines keep the shadow's $0E)
+        .byte $0E,$0E,$0E,$0E,$0E,$0E,$0E,$0E,  $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C,  $0C
+; colours by VCOUNT 16.. : each DLI's whole neighbourhood maps to its band
+dli_bg
+        :20 .byte $90           ; VCOUNT 31: band 1 (scanline 31-50)
+        :10 .byte $A0           ; 41: band 2
+        :10 .byte $B0           ; 51: band 3
+        :9  .byte $C0           ; 61: band 4
+        :8  .byte $C0           ; 68: band 5
+        :6  .byte $22           ; 77: hint strip
+        :22 .byte $00           ; 81: keyboard (neutral white)
+        :12 .byte $00           ; 107: the front edge of the keys (shaded)
+dli_fg
+        :20 .byte $0C
+        :10 .byte $0C
+        :10 .byte $0C
+        :9  .byte $0C
+        :8  .byte $0C
+        :6  .byte $0E
+        :22 .byte $0E
+        :12 .byte $08
+
+; per-frame colour state: let the beat pulse die away
+colour_tick
+        lda beat_fl
+        beq ct_done
+        dec beat_fl
+        bne ct_done
+        lda #0
+        sta title_add
+ct_done
+; key light: player 3 over the piano key that is sounding -- the live key in
+; orange, else the sequencer's note (when it is one of the 17 keys) in blue.
+; Redrawn only when the key changes.
+key_light
+        lda note_idx
+        ldy #KEYL_COL
+        cmp #NUMKEYS
+        bcc kl_have
+        lda #$FF
+        ldx seq_voice
+        cpx #$FF
+        beq kl_have
+        ldy octave
+        lda voice_note,x
+        sec
+        sbc octave_base,y
+        ldy #SEQL_COL
+        cmp #NUMKEYS
+        bcc kl_have
+        lda #$FF
+kl_have
+        cmp kl_prev
+        beq kl_done
+        sta kl_prev
+        sty PCOLR0+3
+        lda #0
+        ldx #55
+kl_e
+        sta PM_P0+$300+32+132,x
+        dex
+        bpl kl_e
+        ldx kl_prev
+        cpx #$FF
+        beq kl_off
+        lda key_hpos,x
+        sta HPOSP0+3
+        lda key_black,x
+        bne kl_blk
+        lda #$FE                ; white key: the 28 px below the black keys
+        ldx #19
+kl_w
+        sta PM_P0+$300+32+168,x
+        dex
+        bpl kl_w
+        rts
+kl_blk
+        lda #$F0                ; black key: its 16 x 34 px
+        ldx #33
+kl_b
+        sta PM_P0+$300+32+132,x
+        dex
+        bpl kl_b
+        rts
+kl_off
+        lda #0
+        sta HPOSP0+3
+kl_done
+        rts
+key_hpos                        ; player x of each key's left edge (48 + x/2)
+        .byte 53,64,68,79,83,98,109,113,124,128,139,143,158,169,173,184,188
+key_black
+        .byte 0,1,0,1,0,0,1,0,1,0,1,0,0,1,0,1,0
+
+; ----------------------------------------------------------------------------
+;  Help page: HELP (XL/XE) or ? shows every key on one screen, in place of the
+;  panel; any key goes back (the arrows excepted). The engine keeps running:
+;  a playing pattern plays on. It is drawn like a page change: the progressive
+;  clear, then one line of text a frame.
+; ----------------------------------------------------------------------------
+HELP_N = 13
+help_key                        ; A = base code of a fresh key. C set = consumed
+        ldy help_on
+        beq hk_closed
+        ldy #0
+        sty help_on
+        sec
+        rts
+hk_closed
+        cmp #$11                ; HELP
+        beq hk_open
+        cmp #$26                ; ? = Shift+/
+        bne hk_no
+        ldy nav_shift
+        beq hk_no
+hk_open
+        ldy #1
+        sty help_on
+        sec
+        rts
+hk_no
+        clc
+        rts
+help_tick                       ; up to 16 characters a frame (a whole 40-column
+        ldx help_ln             ; line is ~28k cycles: more than a frame)
+        cpx #HELP_N
+        bcc ht_line
+        jmp hint_update
+ht_line
+        lda help_lo,x
+        sta srcptr
+        lda help_hi,x
+        sta srcptr+1
+        txa
+        asl
+        asl
+        asl
+        clc
+        adc #16
+        sta bc_scan
+        lda help_ch
+        sta bc_col
+        lda #16
+        sta ht_n
+ht_c
+        ldy help_ch
+        lda (srcptr),y
+        cmp #$FF
+        beq ht_eol
+        sta bc_code
+        jsr blit_char
+        inc bc_col
+        inc help_ch
+        dec ht_n
+        bne ht_c
+        rts
+ht_eol
+        lda #0
+        sta help_ch
+        inc help_ln
+        rts
+help_lo    .byte <help_t0,<help_t1,<help_t2,<help_t3,<help_t4,<help_t5,<help_t6,<help_t7,<help_t8,<help_t9,<help_t10,<help_t11,<help_t12
+help_hi    .byte >help_t0,>help_t1,>help_t2,>help_t3,>help_t4,>help_t5,>help_t6,>help_t7,>help_t8,>help_t9,>help_t10,>help_t11,>help_t12
+help_t0   .byte "KEYS    Q-P WHITE NOTES  2-0 BLACK NOTES",$FF
+help_t1   .byte "        1 4 8 DRUMS      < > OCTAVE",$FF
+help_t2   .byte "PANEL   ARROWS/JOYSTICK  SELECT + ADJUST",$FF
+help_t3   .byte "        TAB  NEXT PAGE   LETTER  JUMP",$FF
+help_t4   .byte "        PADDLE  TURNS THE SELECTED KNOB",$FF
+help_t5   .byte "SEQ     START  PLAY/STOP",$FF
+help_t6   .byte "        SELECT  RECORD   (+START: STEPS)",$FF
+help_t7   .byte "        OPTION  ACCENT   X  TRANSPOSE",$FF
+help_t8   .byte "        SPACE  REST      BKSP  UNDO",$FF
+help_t9   .byte "        SHIFT+<  CLEAR THE PATTERN",$FF
+help_t10  .byte "PRESET  RETURN/FIRE  SAVE TO THE SLOT",$FF
+help_t11  .byte "        SHIFT+S/G  DISK SAVE / LOAD",$FF
+help_t12  .byte "OPTION  HOLD NOTES (SUSTAIN PEDAL)",$FF
+
+; ----------------------------------------------------------------------------
+;  Disk: the pattern part of a SYN3 file (disk_buf+DISK_PAT: loop length,
+;  SWING, 16 note-lane bytes, 16 drum-lane bytes). On load every byte is
+;  checked, so a damaged file cannot plant a value the sequencer would index
+;  a table with.
+; ----------------------------------------------------------------------------
+dsv_pattern
+        lda seq_len
+        sta disk_buf+DISK_PAT
+        lda swing
+        sta disk_buf+DISK_PAT+1
+        ldx #15
+dsp_l
+        lda seq_notes,x
+        sta disk_buf+DISK_PAT+2,x
+        lda seq_drum,x
+        sta disk_buf+DISK_PAT+18,x
+        dex
+        bpl dsp_l
+        rts
+dld_pattern
+        lda disk_buf+DISK_PAT
+        cmp #17
+        bcc dlp_len
+        lda #16
+dlp_len
+        sta seq_len
+        lda disk_buf+DISK_PAT+1
+        cmp #16
+        bcc dlp_sw
+        lda #0
+dlp_sw
+        sta swing
+        ldx #15
+dlp_l
+        lda disk_buf+DISK_PAT+2,x
+        cmp #NUMKEYS            ; a note 0..16,
+        bcc dlp_n
+        cmp #$FD                ; or drum / tie / rest
+        bcs dlp_n
+        lda #$FF
+dlp_n
+        sta seq_notes,x
+        lda disk_buf+DISK_PAT+18,x
+        tay
+        and #$7F                ; drum 0..3 (bit 7 = accent)
+        cmp #4
+        tya
+        bcc dlp_d
+        and #$80
+dlp_d
+        sta seq_drum,x
+        dex
+        bpl dlp_l
+        lda #0
+        sta seq_wpos
+        sta seq_xpose
+        lda #$FF                ; release the sequencer's note; no take pending
+        sta seq_voice
+        sta rec_latch
+        sta drum_latch
+        lda #3
+        sta seq_dirty
         rts

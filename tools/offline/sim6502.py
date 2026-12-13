@@ -308,7 +308,7 @@ def labels(lst):
 class Machine:
     """The synth running offline: frame() runs one pass of the main loop."""
 
-    def __init__(self, xex, lst, display=False):
+    def __init__(self, xex, lst, display=False, ntsc=False):
         self.cpu = c = CPU()
         self.L = labels(lst)
         run = load_xex(c, xex)
@@ -323,6 +323,7 @@ class Machine:
         c.rd[0xD209] = lambda: self.key if self.key is not None else 0xFF
         c.rd[0xD01F] = lambda: 7 ^ self.consol
         c.rd[0xD010] = lambda: self.trig
+        c.rd[0xD014] = lambda: 0x0E if ntsc else 0x00      # GTIA PAL flag
         c.rd[0x0278] = lambda: self.stick
         self.pot = 228             # PADDL0 shadow (228 = no paddle / fully left)
         c.rd[0x0270] = lambda: self.pot

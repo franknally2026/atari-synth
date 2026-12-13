@@ -33,7 +33,7 @@ SHIFT = [0x2E, 0x08, 0x00, 0x28, 0x3F, 0x0A, 0x2D, 0x3A, 0x39, 0x2A, 0x0D, 0x23]
 ARROWS = [0x0E, 0x0F, 0x06, 0x07]
 # Tab, Shift+Tab, Return, Space, Backspace, Shift+< (CLEAR), drum key, dead keys.
 # (No Shift+S / Shift+G: disk I/O calls the OS, which is not modelled.)
-OTHER = [0x2C, 0x2C | 0x40, 0x0C, 0x21, 0x34, 0x36 | 0x40, 0x1F, 0x18, 0x35, 0x1C, 0x36, 0x37, 0x16]
+OTHER = [0x2C, 0x2C | 0x40, 0x0C, 0x21, 0x34, 0x36 | 0x40, 0x1F, 0x18, 0x35, 0x1C, 0x36, 0x37, 0x16, 0x11, 0x26 | 0x40]
 
 results = []
 
@@ -488,6 +488,92 @@ def transpose():
     check("the top of the range is clamped to the note table", top == {64}, str(top))
 
 
+def help_page():
+    print("[help page: HELP / ? shows the keys, any key goes back]")
+    m = new(display=True); m.frame(150)
+    m.set("seq_len", 4); m.set("seq_notes", 0, 0); _start(m)
+    m.key = 0x11; cyc = []
+    for i in range(90):
+        if i == 3:
+            m.key = None
+        m.frame(); cyc.append(m.cpu.cycles - m.t0)
+    check("HELP opens it: page 3, all 13 lines drawn", (m.get("help_on"), m.get("page"), m.get("help_ln")) == (1, 3, 13),
+          f"{(m.get('help_on'), m.get('page'), m.get('help_ln'))}")
+    check("the hint line switches to the help hint", m.get("prev_hint") == 4, f"hint {m.get('prev_hint')}")
+    # (the text itself needs the OS ROM font: checked in the emulator, features F15)
+    check("drawing it stays inside a frame", max(cyc) < 22000, f"max {max(cyc)} cycles/frame")
+    p0 = m.get("seq_pos"); moved = False
+    for _ in range(40):
+        m.frame(); moved = moved or m.get("seq_pos") != p0
+    check("the pattern keeps playing behind it", moved and m.get("seq_play") == 1)
+    tap_key(m, 0x21); m.frame(80)
+    check("any key goes back: the panel is redrawn", (m.get("help_on"), m.get("page")) == (0, 0)
+          and m.get("rd_clr") == 124 and m.get("prev_hint") != 4, f"{(m.get('help_on'), m.get('page'), m.get('rd_clr'))}")
+    m.key = 0x26 | 0x40; m.frame(3); m.key = None; m.frame(3)
+    check("? (Shift+/) opens it too; a plain / does not", m.get("help_on") == 1)
+    tap_key(m, 0x21); tap_key(m, 0x26)
+    check("... plain /", m.get("help_on") == 0)
+
+
+def ntsc():
+    print("[NTSC: 60 Hz machine, time still runs at 50 steps a second; 16-bit table retuned]")
+    m = Machine(XEX, LST, ntsc=True); m.frame(5)
+    f0 = 440.0 * 2 ** ((36 - 69) / 12)
+    worst = 0
+    for i in range(65):
+        n = m.get("chrom16_lo", i) | (m.get("chrom16_hi", i) << 8)
+        f = 1789772.5 / (2 * (n + 7))
+        worst = max(worst, abs(1200 * __import__("math").log2(f / (f0 * 2 ** (i / 12)))))
+    check("NTSC detected; every 16-bit note within 3 cents on the NTSC clock", m.get("ntsc") == 1 and worst < 3,
+          f"worst {worst:.2f} cents")
+    m.set("tempo", 9); m.set("seq_len", 16)                    # 120 BPM
+    m.consol = 1; m.frame(1); m.consol = 0
+    steps, last, quiet = 0, m.get("seq_pos"), 0
+    for _ in range(900):                                       # 15 s at 60 frames a second
+        m.frame(); p = m.get("seq_pos")
+        steps += p != last; last = p
+        quiet += not any(a <= 0xD208 for t, a, v in m.frame_writes())
+    check("120 BPM is 120 steps in 15 s (900 NTSC frames)", abs(steps - 120) <= 1, f"{steps} steps")
+    check("one frame in six takes no time step", quiet == 150, f"{quiet} of 900 frames without a POKEY write")
+    m = new()
+    pal = [m.get("chrom16_lo", i) | (m.get("chrom16_hi", i) << 8) for i in (0, 64)]
+    quiet = 0
+    for _ in range(120):
+        m.frame(); quiet += not any(a <= 0xD208 for t, a, v in m.frame_writes())
+    check("PAL: not detected, table untouched, no frame skipped", m.get("ntsc") == 0 and pal == [0x34EE, 0x0149] and quiet == 0,
+          f"ntsc {m.get('ntsc')} {[hex(x) for x in pal]} quiet {quiet}")
+
+
+def disk_pattern():
+    print("[disk: the pattern part of a SYN3 file (the disk I/O itself needs the OS: emulator)]")
+    m = new()
+    notes = [0, 4, 0xFE, 7, 0xFF, 12, 16, 0xFD] * 2
+    drums = [1, 0x80, 0, 0x82, 3, 0, 0, 0] * 2
+    for i in range(16):
+        m.set("seq_notes", notes[i], i); m.set("seq_drum", drums[i], i)
+    m.set("seq_len", 11); m.set("swing", 7)
+    m.call("dsv_pattern")
+    buf = m.L["disk_buf"] + 4 + 4 * m.L["NSAVE"]
+    blob = bytes(m.cpu.mem[buf:buf + 34])
+    check("save: length, SWING, 16 notes, 16 drum-lane bytes", blob == bytes([11, 7] + notes + drums), blob.hex())
+    for i in range(16):
+        m.set("seq_notes", 1, i); m.set("seq_drum", 0, i)
+    m.set("seq_len", 3); m.set("swing", 0); m.set("seq_xpose", 5)
+    m.call("dld_pattern")
+    got = ([m.get("seq_notes", i) for i in range(16)], [m.get("seq_drum", i) for i in range(16)],
+           m.get("seq_len"), m.get("swing"), m.get("seq_xpose"), m.get("seq_dirty"))
+    check("load: the same pattern back, transposition reset, grid marked for redraw", got == (notes, drums, 11, 7, 0, 3), str(got[2:]))
+    rnd = random.Random(7); bad = 0
+    for _ in range(300):
+        for i in range(34):
+            m.cpu.mem[buf + i] = rnd.randrange(256)
+        m.call("dld_pattern")
+        n = [m.get("seq_notes", i) for i in range(16)]; dr = [m.get("seq_drum", i) for i in range(16)]
+        bad += not (m.get("seq_len") <= 16 and m.get("swing") <= 15 and all(v <= 16 or v >= 0xFD for v in n)
+                    and all(v & 0x7F <= 3 for v in dr))
+    check("300 random pattern blocks: every loaded value is in range", bad == 0, f"{bad} bad")
+
+
 def fuzz(seed, nfr, display=False):
     rnd = random.Random(seed)
     m = Machine(XEX, LST, display=display)
@@ -645,6 +731,9 @@ def main(argv):
     features()
     swing_accent()
     transpose()
+    help_page()
+    ntsc()
+    disk_pattern()
     print(f"[chaos fuzz: {seeds} seeds x {frames} frames, engine only; 1 seed with the display code]")
     for sd in range(1, seeds + 1):
         errs, first, mc = fuzz(sd, frames)

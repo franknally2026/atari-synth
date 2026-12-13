@@ -523,7 +523,152 @@ def f13_transpose(s, rep):
     _clean(s)
 
 
+def _shot_rows(s, name):
+    """Screenshot -> {scanline: [RGB of every pixel on that line]} (PIL)."""
+    from PIL import Image
+    from ..harness import SHOTS
+    s.screenshot(name)
+    im = Image.open(os.path.join(SHOTS, name)).convert("RGB")
+    x0, y0 = (im.width - 320) // 2, 24               # playfield origin in the 336x240 frame
+    return lambda x, y: im.getpixel((x0 + x, y0 + y))
+
+
+def f14_colour(s, rep):
+    rep.section("F14: colour - title-bar kernel, a DLI band per panel row, key light, beat pulse")
+    _clean(s)
+    dl = Synth.label_addr("dlist")
+    raw = s.peek(dl, 3 + 3 + 101 + 3 + 89)
+    lines, i = [], 3
+    while len(lines) < 192:                          # one entry per scanline (mode byte)
+        lines.append(raw[i]); i += 3 if raw[i] & 0x40 else 1
+    dli = [n for n, b in enumerate(lines) if b & 0x80]
+    rep.check("DLIs: the last blank line + scanlines 30/50/70/90/105/123/131/183",
+              raw[2] == 0xF0 and dli == [30, 50, 70, 90, 105, 123, 131, 183], f"{raw[2]:02X} {dli}")
+    rep.check("the DLI vector points at the colour handler",
+              s.peek(0x0200) | (s.peek(0x0201) << 8) == A.dli_h)
+    s.poke(A.cur_param, 0); s.settle_display()
+    px = _shot_rows(s, "f14_voice.png")
+    title = [px(2, y) for y in range(8)]
+    rep.check("the title bar is a gradient (>= 3 colours over its 8 lines, mirrored)",
+              len(set(title)) >= 3 and title[1] == title[6] and title[0] == title[7], f"{title[:4]}")
+    bands = [px(2, y) for y in (20, 40, 60, 80, 100, 115)]
+    rep.check("the panel has at least 5 differently tinted bands", len(set(bands)) >= 5, f"{bands}")
+    hint, kbd = px(2, 126), px(2, 150)
+    rep.check("hint strip tinted, keyboard background black", hint != (0, 0, 0) and max(kbd) < 16 and hint not in bands,
+              f"hint {hint} kbd {kbd}")
+    top, front = px(20, 175), px(20, 186)            # inside the first white key
+    rep.check("white keys: bright, with a darker front edge", min(top) > 180 and max(front) < min(top) - 30,
+              f"{top} / {front}")
+    # key light: live key (white E, black C#), then the sequencer's note
+    pp3 = 0x6C00 + 0x300
+    with s.frozen("read_keyboard"):
+        s.set("note_idx", 4); s.frame(3)
+        pm = s.a.pmg()
+        w = (int(pm["hposp"][3].lstrip("$"), 16), s.peek(pp3 + 32 + 170), s.peek(pp3 + 32 + 140))
+        px = _shot_rows(s, "f14_key.png")
+        lit, unlit = px(10 + 30 * 2 + 14, 180), px(10 + 30 * 3 + 14, 180)
+        s.set("note_idx", 1); s.frame(3)
+        pm = s.a.pmg()
+        b = (int(pm["hposp"][3].lstrip("$"), 16), s.peek(pp3 + 32 + 170), s.peek(pp3 + 32 + 140))
+        s.set("note_idx", 0xFF); s.frame(3)
+        off = (s.peek(A.kl_prev), s.peek(pp3 + 32 + 140), s.peek(pp3 + 32 + 170))
+    rep.check("white key E: player 3 over the lower key (x 83, $FE), nothing on the black-key rows",
+              w == (83, 0xFE, 0), f"{w}")
+    rep.check("... and the key is tinted on screen, its neighbour is not",
+              max(lit) - min(lit) > 40 and max(unlit) - min(unlit) < 16, f"{lit} / {unlit}")
+    rep.check("black key C#: player 3 over the black key (x 64, $F0)", b == (64, 0, 0xF0), f"{b}")
+    rep.check("released: the light is erased", off == (0xFF, 0, 0), f"{off}")
+    s.set("seq_notes", 7, 0); s.set("seq_len", 1); s.set("tempo", 3)
+    s.set("seq_pos", 0); s.fire_step(); s.set("seq_play", 1); s.frame(2)
+    pulse = s.peek(A.title_add)
+    seqkey = (s.peek(A.kl_prev), s.peek(0x02C3))
+    for _ in range(8):
+        s.frame(1)
+    rep.check("a beat brightens the title bar for a few frames (6 on step 0)",
+              pulse == 6 and s.peek(A.title_add) == 0, f"title_add {pulse} -> {s.peek(A.title_add)}")
+    rep.check("the sequencer's note lights its key (G) in the second colour",
+              seqkey == (7, A.SEQL_COL), f"{seqkey}")
+    s.set("seq_play", 0); s.frame(4)
+    rep.check("stopped: light off", s.peek(A.kl_prev) == 0xFF)
+    _clean(s)
+
+
+def f15_help_page(s, rep):
+    rep.section("F15: the help page (HELP or ?) - every key on one screen, any key goes back")
+    _clean(s)
+    s.poke(A.cur_param, 0); s.settle_display()
+    s.drain(); s.a.key("SLASH", shift=True)
+    for _ in range(40):
+        s.frame(1)
+        if s.peek(A.help_on):
+            break
+    for _ in range(150):
+        s.frame(1)
+        if s.peek(A.help_ln) == A.HELP_N and s.peek(A.hint_pos) == 0xFF:
+            break
+    s.frame(3)
+    first, last = _text(s, 0, 16, 23), _text(s, 0, 16 + 8 * (A.HELP_N - 1), 18)
+    rep.check("? opens it: the key list is on screen",
+              s.peek(A.page) == 3 and first == "KEYS    Q-P WHITE NOTES" and last == "OPTION  HOLD NOTES", f"{first!r} / {last!r}")
+    pm = s.a.pmg()
+    rep.check("focus bar and playhead hidden", [int(h.lstrip("$"), 16) for h in pm["hposp"][:3]] == [0, 0, 0], f"{pm['hposp']}")
+    rep.check("hint line: ANY KEY = BACK TO THE PANEL", _text(s, 6, A.HINTSCAN, 27) == "ANY KEY = BACK TO THE PANEL",
+              repr(_text(s, 6, A.HINTSCAN, 27)))
+    s.screenshot("f15_help.png")
+    s.drain(); s.key("SPACE")
+    for _ in range(40):
+        s.frame(1)
+        if not s.peek(A.help_on):
+            break
+    s.settle_display()
+    rep.check("a key goes back to the panel (VOLUME label is there again)",
+              s.peek(A.page) == 0 and _text(s, 2, 36, 5) == "OLUME", repr(_text(s, 1, 36, 6)))
+    _clean(s)
+
+
+def f16_older_and_damaged_files(s, rep):
+    rep.section("F16: a SYN2 file loads the bank and leaves the pattern; a damaged SYN3 pattern is made safe")
+    d = tempfile.mkdtemp(prefix="synthdisk_")
+    slot = [1, 9, 2, 0, 5, 3, 2, 4, 9, 6, 0, 1, 0, 0, 0, 1, 2, 5, 11, 0, 0]
+    bank = bytes(slot * 4)
+    def load(x, blob):
+        with open(os.path.join(d, "SYNTH.PRE"), "wb") as f:
+            f.write(blob)
+        x.poke(A.saved_flash, 0); x.poke(A.flash_msg, 0)
+        x.poke(A.cur_param, PRESET_IDX); x.frame(10)
+        x.drain(); x.a.key("G", shift=True)
+        for _ in range(200):
+            x.frame(1)
+            if x.peek(A.saved_flash) > 0:
+                break
+        m = x.peek(A.flash_msg); x.frame(110)
+        return m
+    x = Synth()
+    try:
+        x.launch()
+        x.a.device_set("hostfs", readonly=False, fakedisk=True, path1=d)
+        x.boot()
+        for i in range(16):
+            x.set("seq_notes", 5, i); x.set("seq_drum", 1, i)
+        x.set("seq_len", 12); x.set("swing", 4)
+        m2 = load(x, b"SYN2" + bank)
+        st2 = (x.peek(A.preset_bank, 21), x.peek(A.seq_notes, 16), x.get("seq_len"), x.get("swing"))
+        bad = bytes([40, 99]) + bytes([3, 17, 0x80, 0xFC, 0xFD, 0xFE, 0xFF, 16] * 2) + bytes([0, 3, 4, 0x83, 0x84, 0xFF, 1, 2] * 2)
+        m3 = load(x, b"SYN3" + bank + bad)
+        st3 = (x.get("seq_len"), x.get("swing"), x.peek(A.seq_notes, 8), x.peek(A.seq_drum, 8))
+        m4 = load(x, b"SYN3" + bank + bad[:20])              # wrong length
+    finally:
+        x.close()
+        shutil.rmtree(d, ignore_errors=True)
+    rep.check("SYN2 (88 bytes): READ, bank loaded, pattern untouched",
+              m2 == 2 and st2 == (slot, [5] * 16, 12, 4), f"msg {m2} {st2[2:]}")
+    rep.check("damaged SYN3 pattern: length capped, SWING reset, bad notes -> rests, bad drums cleared (accent kept)",
+              m3 == 2 and st3 == (16, 0, [3, 0xFF, 0xFF, 0xFF, 0xFD, 0xFE, 0xFF, 16], [0, 3, 0, 0x83, 0x80, 0x80, 1, 2]),
+              f"msg {m3} {st3}")
+    rep.check("a file of any other length is refused (ERROR)", m4 == 3, f"msg {m4}")
+
+
 SCENARIOS = [f1_tempo_is_bpm, f2_count_in_and_metronome, f3_record_to_nearest_step, f4_drum_lane,
              f5_three_drum_sounds, f6_lfo_shapes_and_destinations, f7_pitch_envelope,
              f8_octave_keys_and_note_field, f9_envelope_picture_and_focus_bar, f10_syn1_file_still_loads,
-             f11_swing, f12_accent, f13_transpose]
+             f11_swing, f12_accent, f13_transpose, f14_colour, f15_help_page, f16_older_and_damaged_files]

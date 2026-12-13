@@ -7,7 +7,9 @@
 
 FOCUS_COL = $36         ; focus bar: orange; the inverse label reads dark-on-light
 HEAD_COL  = $86         ; playhead: blue
-DISK_LEN  = 4+4*NSAVE   ; file = 4-byte magic + the 4-slot bank
+BANK_LEN  = 4+4*NSAVE   ; 4-byte magic + the 4-slot bank (= a whole SYN2 file)
+DISK_PAT  = BANK_LEN    ; then the pattern: seq_len, SWING, 16 notes, 16 drum-lane bytes
+DISK_LEN  = BANK_LEN+34 ; a SYN3 file
 
 ; one-time setup, after gr8_init: flash text, colour bands, players
 hi_init
@@ -17,12 +19,14 @@ hi_init
         sta nav_prev            ; no key seen yet
         sta hint_pos            ; no hint pending (prev_hint=$FF until the first)
         ; --- DLI colour bands: title / panel / keyboard (+hint line) ---
-        lda #<dli_band_h
+        lda #<dli_h
         sta VDSLST
-        lda #>dli_band_h
+        lda #>dli_h
         sta VDSLST+1
-        lda #TITLE_COL          ; top band comes from the shadow each frame
-        sta COLOR2
+        lda #$FF
+        sta kl_prev             ; key light off
+        lda #KEYL_COL
+        sta PCOLR0+3
         lda #$C0                ; DLI + VBI
         sta NMIEN
         ; --- players: P0+P1 quad width = focus bar, P2 normal = playhead ---
@@ -41,6 +45,8 @@ hi_clr
         stx HPOSP0+2
         stx HPOSP0+3
         stx SIZEP0+2
+        lda #1                  ; P3 double width = the piano key light
+        sta SIZEP0+3
         lda #3
         sta SIZEP0
         sta SIZEP0+1
@@ -68,20 +74,6 @@ hi_ph
         sta pm_prevp
         rts
 
-; DLI on scanlines 7 and 123. The band is chosen from VCOUNT, not a counter, so
-; a frame that overruns (or a late install) can never shift the colours.
-dli_band_h
-        pha
-        lda VCOUNT
-        cmp #48                 ; line 7 -> VCOUNT ~19, line 123 -> ~77
-        lda #PANEL_COL
-        bcc db_set
-        lda #KBD_COL
-db_set
-        sta WSYNC
-        sta COLPF2
-        pla
-        rti
 
 ; ---- per-frame PMG update (top of the main loop) ----------------------------
 pmg_tick
@@ -592,8 +584,9 @@ scl_d
         sta seq_dirty
         rts
 
-; ---- disk presets: D:SYNTH.PRE = "SYN2" + 4 slots x NSAVE bytes ------------
-; (a "SYN1" file, 18 params a slot, still loads: see dld_spread)
+; ---- disk: D:SYNTH.PRE = "SYN3" + 4 slots x NSAVE bytes + the pattern --------
+; (older files still load: "SYN2" = the bank alone, "SYN1" = 18 params a slot,
+; see dld_spread; neither touches the pattern in memory)
 ; Blocking (~1-3 s): sound is silenced first and the main loop resumes after.
 disk_save
         jsr disk_pre
@@ -609,6 +602,7 @@ dsv_b
         sta disk_buf+4,x
         dex
         bpl dsv_b
+        jsr dsv_pattern         ; + the pattern, its length and SWING
         lda #8                  ; open for write
         jsr disk_open
         bmi dsk_e1
@@ -638,13 +632,17 @@ dld_rok                         ; at the end of the file
         pha
         jsr disk_close
         pla
-        ldy #'2'
+        ldy #'3'
         cmp #<DISK_LEN
+        beq dld_magic
+        ldy #'2'
+        cmp #<BANK_LEN          ; a SYN2 file: the bank, no pattern
         beq dld_magic
         cmp #4+4*18             ; a SYN1 file: 18 params a slot
         bne dsk_err
         ldy #'1'
 dld_magic
+        sty disk_ver
         tya                     ; "SYN" + the version this length must have
         cmp disk_buf+3          ; (not our file -> error, bank untouched)
         bne dsk_err
@@ -687,6 +685,11 @@ dld_nx
         jsr preset_load         ; apply the selected slot from the new bank
         lda preset_slot
         sta prev_preset
+        lda disk_ver
+        cmp #'3'
+        bne dld_nopat
+        jsr dld_pattern         ; SYN3: the pattern too
+dld_nopat
         lda #2                  ; "READ"
         jmp dsk_done
 dsk_err
@@ -761,7 +764,7 @@ disk_close
         jmp CIOV
 
 disk_name  .byte 'D:SYNTH.PRE',$9B      ; ATASCII (single quotes), EOL-terminated
-disk_magic .byte 'SYN2'
+disk_magic .byte 'SYN3'
 
 ; PRESET-cell flash texts (5 cells, like the slot names)
 txt_wrote  .byte "WROTE",$FF

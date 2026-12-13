@@ -36,6 +36,11 @@ ud_pg0
         lda #PER_PAGE
         sta pg_end
 ud_pgset
+        lda help_on             ; the help page is "page 3": no params, no labels
+        beq ud_nohelp
+        lda #3
+        sta page
+ud_nohelp
         ; page change -> clear panel, redraw labels, force value + marker redraw
         lda page
         cmp prev_page
@@ -43,6 +48,16 @@ ud_pgset
         sta prev_page
         lda #8                  ; PROGRESSIVE redraw (ud_progress): the panel
         sta rd_clr              ; is cleared in chunks, then the labels, then
+        lda page
+        cmp #3
+        bne ud_pgnorm
+        lda pg_end              ; help: nothing to label; text from line 0
+        sta rd_lbl
+        lda #0
+        sta help_ln
+        sta help_ch
+        beq ud_pgsame
+ud_pgnorm
         lda pg_base             ; the values one per frame -- a full page used to
         sta rd_lbl              ; take ~260k cycles in ONE pass (10 frames with
         ldx pg_base             ; the sequencer/arp/envelopes frozen)
@@ -58,6 +73,7 @@ ud_rst
         sta prev_spos           ; force sequencer grid/transport redraw on page 2
         sta prev_splay
         sta prev_srec
+        lda #0                  ; the cleared panel shows no TRANSPOSE badge
         sta prev_sx
         lda #3                  ; (both grid rows: notes + drum lane)
         sta seq_dirty
@@ -76,6 +92,11 @@ ud_busy                         ; (meters/grid wait: the clear would wipe them)
         jmp hint_update         ; Clear chunk + new hint + note name + key bar in
                                 ; one pass was ~27k cycles: more than a frame
 ud_ready
+        lda page
+        cmp #3
+        bne ud_panel
+        jmp help_tick           ; help page: one text line a frame, nothing else
+ud_panel
         ; focus highlight: when the selection moves, redraw just the old and the
         ; new label (it used to redraw the whole page's labels: ~90k cycles)
         lda cur_param
@@ -195,7 +216,7 @@ sd_nogrid
         bne sd_txt
         lda seq_rec
         cmp prev_srec
-        beq sd_phead
+        beq sd_xp               ; (no transport text this frame)
 sd_txt
         lda seq_play
         sta prev_splay
@@ -237,8 +258,10 @@ sd_rput
         lda #72
         sta bc_scan
         jsr print_strz
-sd_phead
+        jmp sd_phead            ; the TRANSPOSE badge waits a frame: text for both
+sd_xp                           ; in one pass overran the frame
         jsr xpose_draw          ; TRANSPOSE badge (on change)
+sd_phead
         ; the ↓ head marks the active step: the WRITE head during step entry
         ; (rec armed + stopped), else the PLAY/clock head (playback or real-time).
         lda seq_rec
@@ -572,6 +595,11 @@ dp_oct
 ; when it changes (prev_hint):  2 = PRESET selected -> save tip,
 ; 1 = sequencer page -> transport tip,  0 = default -> nav/hold tip.
 hint_update
+        lda help_on
+        beq hu_n0
+        lda #4
+        jmp hu_have
+hu_n0
         lda cur_param
         cmp #PRESET_IDX         ; PRESET param selected?
         bne hu_n1

@@ -437,8 +437,8 @@ the bridge has no `<` key, so the test briefly points the key compare at J);
 OCTAVE is capped at +0 in NORMAL/15 KHZ but not 16-BIT (P3); disk save/load with
 no `D:` device flashes `ERROR`, leaves the bank alone and restores POKMSK (P5); a
 full disk round trip in a **private** emulator with the Altirra host device
-installed as `D:` (`fakedisk`) — file is `SYN2` + the 84-byte bank, a scribbled
-bank comes back (P5); DLI bits on scanlines 7/123, player DMA + priority, the focus
+installed as `D:` (`fakedisk`) — file is `SYN3` + the 84-byte bank + the 34-byte pattern block, a
+scribbled bank and pattern come back (P5); DLI bits on scanlines 7/123, player DMA + priority, the focus
 bar's position/width per label, and the playhead tracking `seq_pos` (P6).
 
 Emulator quirk: AltirraSDL's host device joins paths with a Windows `\` on Linux, so
@@ -501,6 +501,17 @@ registered last (after `review3`), 10 scenarios:**
 * F8: unshifted `<` / `>` step OCTAVE; the NOTE field shows what sounds.
 * F9: the envelope picture on the Voice page; the focus bar waits for its label.
 * F10: a `SYN1` preset file (18 params a slot) loads into the 21-param bank.
+* F11: SWING — off-beat steps come late, on-beat steps stay on the grid.
+* F12: accents — OPTION marks a step while armed; unmarked steps play 3 levels
+  down; the mark is drawn inverse on the drum row.
+* F13: TRANSPOSE mode (`X`) — a key re-roots the playing pattern; the `XPOSE nn`
+  badge.
+* F14: colour — where the display list carries DLIs, and (from a screenshot,
+  needs the Python `PIL` module) the title gradient, the panel bands, the hint
+  strip, the shaded key fronts and the lit piano key; the beat pulse.
+* F15: the help page — `?` shows the key list, a key goes back to the panel.
+* F16: a `SYN2` file loads the bank and leaves the pattern; a damaged `SYN3`
+  pattern block is made safe; a file of another length is refused.
 
 The paddle knob cannot be driven through the emulator bridge; it is covered by
 the offline check below.

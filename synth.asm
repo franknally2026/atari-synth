@@ -8,7 +8,7 @@
 ;  Panel:  joystick UP/DOWN selects a parameter, LEFT/RIGHT adjusts it.
 ;
 ;  Video:  GR.8 (ANTIC mode $0F), 320x192, 1bpp, custom display list.
-;  Target: PAL Atari XL/XE.  Assemble with MADS.
+;  Target: Atari XL/XE, PAL or NTSC (detected at start-up).  Assemble with MADS.
 ; ============================================================================
 
 ; Source layout (assembled in this order):
@@ -214,6 +214,7 @@ loop
         lda #0
         sta ATRACT
         jsr pmg_tick            ; PMG focus bar + playhead (cheap unless they move)
+        jsr colour_tick         ; beat pulse + piano key light
         jsr mode_sync           ; voice limits + clock-change reset
 lp_same
         ; Keep the keyboard scan healthy on real hardware. In 16-BIT mode AUDCTL=$78
@@ -242,6 +243,8 @@ lp_same
                                 ; output for voices 2/3 at Y=8/12, i.e. it wrote
                                 ; AUDCTL/STIMER/SKRES/POTGO and SKCTL=0 / IRQEN=nhi
                                 ; (POKEY reset + stray IRQ enables)
+        jsr ntsc_skip           ; NTSC: every 6th frame takes no time step, so
+        bcs lp_draw             ; frame-counted time runs at 50 a second
         jsr lfo_tick
         jsr tempo_tick          ; tempo clock (tk) for the sequencer and RHYTHM
         jsr arp_tick
@@ -249,6 +252,7 @@ lp_same
         jsr drum_beat_tick      ; DRUMBEAT -> auto drum-machine pulse (tempo-synced)
         jsr update_sound
         jsr drum_tick           ; drum overrides channel 4 while a hit rings
+lp_draw
         jsr update_display
         jmp loop
 

@@ -117,7 +117,7 @@ A decaying pitch offset applied at note-on (`PITCH ENV` amount, shared decay
 rate with DECAY). Gives plucks, zaps and a usable tom/kick on the melody
 voices. Reuses `scale_off`/`add_clamp`; ~40 bytes.
 
-### B3. Disk format `SYN2`: version, patterns, tempo — **partly done** (`SYN2` with 21 params, `SYN1` still loads; patterns are still not saved)
+### B3. Disk format: patterns on disk — **DONE** (`SYN3` = bank + loop length, SWING, both lanes; `SYN2` and `SYN1` still load; the in-place write risk is documented, not removed)
 The file today is `SYN1` + the 72-byte preset bank. Add a version byte and a
 length, store the pattern(s) and loop length, and keep reading `SYN1`. Lets a
 disk hold a *song*, not just four sounds. Also: write to `D:SYNTH.PRE` only after
@@ -147,7 +147,7 @@ The step interval is `(16−TEMPO)×2+2` frames: only 16 tempos, spaced unevenly
 shown as BPM, and swing (A5) becomes a phase offset. ~25 bytes; every timing
 test's expected interval changes, so do it together with A1.
 
-### B7. NTSC support — **S**
+### B7. NTSC support — **DONE, offline-checked only** (frame skipping 5/6 + an NTSC 16-bit table; 8-bit modes stay 16 cents sharp)
 The tables and tempo assume PAL (1.773447 MHz, 50 Hz). On NTSC everything is
 16 cents sharp and 20 % fast. Detect with GTIA `PAL` (`$D014`) at boot; scale the
 tempo/LFO/envelope reloads by 6/5 (or use B6's accumulator with a different
@@ -243,12 +243,13 @@ string on the title row, a `CHANGELOG.md`, and tagged releases.
 | # | Item | Why / design | Size |
 |---|---|---|---|
 | D1 **DONE** | **Paddle as a real knob** | `POT0` gives 0–228: map it to the selected param (a knob you can sweep while playing with the other hand), or to pitch bend. Read `PADDL0` shadow; ~30 bytes. The most "instrument-like" addition for the least code. | S |
-| D2 | **Help screen** on the HELP key (XL/XE) or `?` | All keys on one screen; the hint line can only show one line of context. Uses the progressive redraw that exists. | M |
+| D2 **DONE** | **Help screen** on the HELP key (XL/XE) or `?` | All keys on one screen; the hint line can only show one line of context. Uses the progressive redraw that exists. | M |
 | D3 **DONE** | **Envelope picture** | Draw the ADSR shape next to the four knobs when one of them changes: 4 line segments, cheap, and it explains the knobs better than numbers. | S |
 | D4 **DONE** | **Octave keys** | `<` / `>` (unshifted) step OCTAVE without leaving the current param — today it takes Shift+O then arrows then back. | S |
 | D5 | **Name the presets / more slots** | 8 slots, 5-letter names edited with the keyboard, stored in `SYN2`. | M |
 | D6 **DONE** | **Note name follows the sound** | The NOTE field shows only the live key and only updates on a key change (it is stale after an OCTAVE or CLOCK change while holding). Redraw on those too; show the sequencer's note when no key is down. | S |
 | D7 **DONE** | **Focus bar waits for its label** | After a page change the orange focus bar appears a few frames before the label it sits under is drawn. Hide it until `rd_lbl` passes that label. | S |
+| D8 **DONE (first pass)** | **Colour and polish** | Title-bar gradient kernel with a beat pulse, a DLI colour band per panel row, red hint strip, shaded key fronts, lit piano key (player 3). ~2,800 cycles a frame. Still open: a shaded GTIA logo header, filled knobs, coloured playhead/accents, the sequencer's note on missiles when a live key is also down. Needs a look on a real PAL TV. | M |
 
 ---
 

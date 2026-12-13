@@ -144,6 +144,10 @@ rn_n4
         bne rn_fresh
         jmp rn_seen             ; still held -> nothing new
 rn_fresh
+        jsr help_key            ; HELP / ? opens the help page, any key leaves it
+        bcc rn_nohelp
+        jmp rn_seen
+rn_nohelp
         cmp #$2C                ; Tab -> next page, Shift+Tab -> previous page
         bne rn_n5
         lda nav_shift

@@ -35,7 +35,8 @@ keyboard.
 
 ## 1. Starting up
 
-Load `synth.xex` on a **PAL** Atari 8-bit (or `./build.sh run` to launch the
+Load `synth.xex` on an Atari 8-bit — **PAL** is what it is made for; NTSC works
+with small tuning differences — (or `./build.sh run` to launch the
 emulator). A **joystick in port 1** drives the control panel — or use the
 **arrow keys** and letter shortcuts instead, so a keyboard alone is enough. If
 you have a **paddle**, plug it into port 1 and it becomes a real knob (see
@@ -411,15 +412,16 @@ RHYTHM.
 
 **Keep your presets on disk.** The slots live in memory, so they're gone when
 you switch the Atari off. With **PRESET** selected:
-- **Shift+S** saves all four slots to the file `D:SYNTH.PRE`;
+- **Shift+S** saves all four slots **and your sequencer pattern** (with its
+  SWING and accents) to the file `D:SYNTH.PRE`;
 - **Shift+G** loads them back (the selected slot plays at once).
 
 The PRESET box flashes `WROTE`, `READ` or `ERROR`. This needs a disk drive and a
 DOS (e.g. boot DOS 2.5, then load the synth from it). The sound pauses for a
 moment while the drive works. Without a disk you'll just see `ERROR` — your
 slots are left as they were. A `SYNTH.PRE` file saved by an older version still
-loads; its sounds come in with LFO DEST = PITCH, LFO SHAPE = TRIANG and
-PITCH ENV = OFF.
+loads (without a pattern — the one in memory stays); the oldest files' sounds
+come in with LFO DEST = PITCH, LFO SHAPE = TRIANG and PITCH ENV = OFF.
 
 ---
 
@@ -431,6 +433,7 @@ PITCH ENV = OFF.
 - `1` / `4` / `8` — drum hit: snare / kick / hat (needs DRUM > 0)
 - `<` / `>` (no Shift) — OCTAVE down / up, from anywhere
 - `X` — TRANSPOSE mode on / off (a key then moves the playing pattern)
+- **HELP** or **`?`** — show all the keys on screen (any key goes back)
 
 **Keyboard — navigate (works without a joystick)**
 - Arrow keys — Up/Down select a control, Left/Right adjust it (mirror the joystick)

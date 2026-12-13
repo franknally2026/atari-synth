@@ -42,8 +42,9 @@ Source: `synth.asm` plus the include files in `src/` → `synth.xex`.
 ```
 
 Requires `mads` and `atari800` on `PATH`. The `.xex` is a standard Atari binary
-load file (loads at `$2000`, runs at `main`). Always run **PAL** (`atari800 -pal`)
-— the pitch tables are tuned for the PAL clock.
+load file (loads at `$2000`, runs at `main`). It is built and
+tested for **PAL** (`atari800 -pal`); an NTSC machine is detected at start-up
+and compensated for (see Known limitations).
 
 When it boots you get the control panel up top and a drawn piano keyboard along
 the bottom. Press a letter/number key to play; use the joystick to drive the
@@ -520,16 +521,22 @@ Presets store **all 21 sound parameters** (everything except the `PRESET` select
 itself) — including `TEMPO`, `DRUM` and `RHYTHM`. A slot's name (INIT / PAD / LEAD
 / ARP) is shown in place of a value, and a brief `SAVED` flash confirms a save.
 
-**Disk presets.** The bank lives in RAM, so it's lost at power-off. To keep it,
-select `PRESET` and press **Shift+S** to write all four slots to `D:SYNTH.PRE`
-(88 bytes: a `SYN2` header + 4 × 21 values), or **Shift+G** to read them back
-(the selected slot is applied at once). An older `SYN1` file (76 bytes, 18
-values per slot) still loads; its slots get `LFO DEST` PITCH, `LFO SHAPE` TRIANG
-and `PITCH ENV` OFF. The PRESET cell flashes `WROTE`, `READ`
+**Disk: presets and the pattern.** The bank and the pattern live in RAM, so
+they are lost at power-off. To keep them, select `PRESET` and press **Shift+S**
+to write them to `D:SYNTH.PRE`, or **Shift+G** to read them back (the selected
+slot is applied at once). The file is 122 bytes: a `SYN3` header, the 4 × 21
+preset values, then the pattern — loop length, `SWING`, the 16 note-lane steps
+and the 16 drum-lane steps (with their accent marks). So a disk holds your four
+sounds **and** the sequence you built. Older files still load and leave the
+pattern in memory alone: `SYN2` (88 bytes, presets only) and `SYN1` (76 bytes,
+18 values per slot; its slots get `LFO DEST` PITCH, `LFO SHAPE` TRIANG and
+`PITCH ENV` OFF). A save overwrites the file in place, so a write that fails
+half-way (disk full, drive opened) can leave a short file that will be refused
+on load. The PRESET cell flashes `WROTE`, `READ`
 or `ERROR`. Needs a DOS with a `D:` handler (e.g. boot DOS 2.5 and load the synth
 from it). With no DOS / no disk you get `ERROR` and the bank is untouched; a file
-without a `SYN2` or `SYN1` header is refused, and every loaded value is clamped to its
-parameter's range. The sound pauses for the second or two the drive needs.
+without one of those headers and lengths is refused, every preset value is
+clamped to its parameter's range, and an invalid pattern step is loaded as a rest. The sound pauses for the second or two the drive needs.
 
 ### On-screen readouts
 
@@ -548,11 +555,28 @@ parameter's range. The sound pauses for the second or two the drive needs.
   by default, `START=PLAY SEL=REC X=XPOSE SH+<=CLEAR` on the Sequencer page,
   `SPACE=REST  BKSP=UNDO  OPTION=ACCENT` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
   on PRESET.
-- **Colour** — the screen has three colour bands (blue title, green panel, neutral
-  keyboard; set by a display-list interrupt). The focused parameter's label sits on
-  an orange bar and, on the Sequencer page, a blue bar marks the playing step —
-  both are player/missile graphics laid under the hi-res text. After a page
-  change the focus bar appears only once its label has been drawn.
+- **Help page** — **HELP** (XL/XE) or **`?`** replaces the panel with a list of
+  every key; any key (other than the arrows) goes back to the panel. A playing
+  pattern keeps playing behind it.
+- **Colour** — GR.8 allows one hue per scanline, so the colour comes from
+  display-list interrupts and player/missile graphics:
+  - the **title bar** is a gradient (a short kernel recolours each of its 8
+    lines) and **pulses on the beat** while a pattern plays, brightest on the
+    first step; the level meters below it are green;
+  - each **panel row** has its own band, running from blue at the top to green
+    at the bottom; the **hint line** is a red strip; the keyboard is neutral
+    white with a shaded front edge on the keys;
+  - the focused parameter's label sits on an orange bar and, on the Sequencer
+    page, a blue bar marks the playing step (players 0–2). After a page change
+    the focus bar appears only once its label has been drawn;
+  - the **piano key that is sounding lights up** (player 3): orange for the key
+    you hold (it shows as a warm pink on the white keys), blue for the sequencer's note when it is one of the 17 keys.
+
+  The interrupts cost about 2,800 CPU cycles a frame (each one waits for the end of its scanline); an idle frame of the
+  program uses about 2,300 and a playing pattern about 2,000–3,400 of the
+  roughly 22,000 available, so only full page redraws (which already take more
+  than one frame) are affected. Each interrupt picks its band from the beam
+  position, not from a counter, so a late frame cannot shift the colours.
 
 ---
 
@@ -750,8 +774,15 @@ a 1 KB boundary.
   POKEY mix.
 - **No true held chords** from the keyboard (scanned matrix reports one key) —
   use succession + sustain pedal, or the arpeggiator/sequencer.
-- Tuned for **PAL**; on NTSC the pitch is ~1% sharp (regenerate the tables from
-  the NTSC base if exact tuning matters).
+- Built for **PAL**. An **NTSC** machine (GTIA's PAL flag, read at start-up) is
+  compensated for: every sixth frame takes no time step, so envelopes, LFO,
+  tempo, arpeggio, glide and drums run at the same speed as on PAL (5 of 6
+  frames at 60 Hz = 50 a second, with up to one frame of jitter), and the
+  16-BIT pitch table is replaced by one for the 1.7898 MHz clock. The 8-bit
+  clock modes (NORMAL, 15 KHZ) stay 16 cents sharp on NTSC — their dividers are
+  too coarse to correct that. NTSC is checked on the offline simulator only: it
+  has not been run in the emulator or on an NTSC machine, and the colours will
+  differ from PAL.
 
 ---
 
