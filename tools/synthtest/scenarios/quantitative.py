@@ -3,19 +3,20 @@
 'present/relative' acoustic checks with measured Hz / ms / cents / monotonic
 sweeps over full parameter ranges.
 """
+from ..harness import A  # addresses/constants from the listing
 import numpy as np
 from .. import dsp, notes
 from ..harness import PH_ATTACK, PH_DECAY, PH_SUSTAIN, PH_RELEASE
 
-LFO_LEVEL_U = 0x0665
-LFO_OFFSET = 0x0668
+LFO_PHASE = A.lfo_phase
+LFO_OFFSET = A.lfo_offset
 
 
-def _hold(s, idx, mode=notes.MODE_NORMAL, wave=1, volume=13):
-    s.set("clock15", mode); s.poke(0x0689, mode)
+def _hold(s, idx, mode=notes.MODE_NORMAL, wave=0, volume=13):
+    s.set("clock15", mode); s.poke(A.prev_clkm, mode)
     s.set("wave", wave); s.set("volume", volume); s.set("sus", 14)
-    s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)   # glide off
-    s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+    s.set("lfod", 0); s.set("detune", 0); s.poke(A.porta_rate, 0)   # glide off
+    s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.set("vnote", idx, 0); s.set("vlevel", volume, 0)
@@ -66,7 +67,7 @@ def volume_monotonic(s, rep):
     rep.section("quant: loudness monotonic across all 16 levels")
     rms = []
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 15)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 15)
         for lvl in range(16):
             # hold an EXACT emitted level: RELEASE phase with a long count keeps
             # voice_level at our poke (SUSTAIN would overwrite it with sus_clamp)
@@ -81,10 +82,10 @@ def volume_monotonic(s, rep):
 
 
 def adsr_frame_timing(s, rep):
-    """The envelope advances exactly one level step every (rate+1) frames, for
-    ATTACK, DECAY and RELEASE — verified over the per-frame level timeline for
-    several rates. (The exact rate->time law, never quantitatively checked.)"""
-    rep.section("quant: ADSR steps every (rate+1) frames")
+    """The envelope's exact rate->time law, over the per-frame level timeline:
+    DECAY and RELEASE advance one level every (rate+1) frames; ATTACK n advances
+    one level every n frames (ATTACK 0 is instant -- see review2026.b1)."""
+    rep.section("quant: ADSR step timing (ATTACK n frames, DEC/REL rate+1)")
 
     def step_spacing(levels):
         chg = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
@@ -93,12 +94,12 @@ def adsr_frame_timing(s, rep):
     with s.frozen("trigger_voices"):
         for r in (1, 3, 6):
             # ATTACK
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("volume", 15)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("volume", 15)
             s.set("atk", r); s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
             s.set("vphase", PH_ATTACK, 0); s.set("vcount", 1, 0); s.set("held", 0)
             sp = step_spacing(s.timeline(8 * (r + 1) + 4, voices=(0,)).level(0))
-            ok = sp and all(x == r + 1 for x in sp[:6])
-            rep.check(f"ATTACK rate {r}: 1 step / {r+1} frames", ok, f"spacings={sp[:6]}")
+            ok = sp and all(x == r for x in sp[:6])
+            rep.check(f"ATTACK rate {r}: 1 step / {r} frames", ok, f"spacings={sp[:6]}")
             # RELEASE
             s.set("rel", r); s.set("vlevel", 15, 0); s.set("vphase", PH_RELEASE, 0)
             s.set("vcount", 1, 0); s.set("held", 0xFF)
@@ -113,7 +114,7 @@ def sustain_clamp(s, rep):
     either while the voice is sustaining."""
     rep.section("quant: sustain = min(sus, volume), tracks live changes")
     with s.frozen("trigger_voices"):
-        s.set("clock15", 0); s.poke(0x0689, 0)
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0)
         s.set("volume", 8); s.set("sus", 15); s.set("dec", 0); s.set("atk", 0)  # sus>vol -> 8
         s.set("vnote", 24, 0); s.set("vlevel", 0, 0)
         s.set("vphase", PH_ATTACK, 0); s.set("vcount", 1, 0); s.set("held", 0)
@@ -135,14 +136,14 @@ def lfo_depth_monotonic(s, rep):
     swings = {}
     with s.frozen("trigger_voices"):
         for lfod in (0, 4, 8, 12, 14):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 12)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 12)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("detune", 0); s.set("lfod", lfod); s.set("lfor", 14)   # fast -> full cycles
             s.set("vnote", 0, 0); s.set("vlevel", 12, 0)
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
             af = s.timeline(120, voices=(0,)).audf(0)
             swings[lfod] = max(af) - min(af)
-        s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+        s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
     seq = [swings[d] for d in (0, 4, 8, 12, 14)]
     rep.check("depth 0 -> no AUDF swing", swings[0] <= 1, f"swing0={swings[0]}")
     rep.check("AUDF swing monotonic non-decreasing with depth",
@@ -162,13 +163,13 @@ def lfo_vibrato_16bit(s, rep):
     scales the offset to the note (offset * AUDF16>>6), giving a fixed-% vibrato
     that also never wraps a high note."""
     rep.section("quant: LFO vibrato + detune work in 16-bit (scaled to the note)")
-    s.set("clock15", 2); s.poke(0x0689, 2)          # stable 16-bit (vlimit=2, no clear)
+    s.set("clock15", 2); s.poke(A.prev_clkm, 2)          # stable 16-bit (vlimit=2, no clear)
     s.frame(2)
 
     def swing(depth):
         with s.frozen("trigger_voices"):
-            s.set("wave", 1); s.set("volume", 12); s.set("detune", 0)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0)
+            s.set("wave", 0); s.set("volume", 12); s.set("detune", 0)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0)
             s.set("lfod", depth); s.set("lfor", 14)
             s.set("vnote", 24, 0); s.set("vlevel", 12, 0)
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
@@ -183,8 +184,8 @@ def lfo_vibrato_16bit(s, rep):
     # detune: voice 1's 16-bit AUDF must differ from voice 0's (a beat); off -> equal
     def spread(det):
         with s.frozen("trigger_voices"):
-            s.set("wave", 1); s.set("volume", 12); s.set("lfod", 0)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0); s.set("detune", det)
+            s.set("wave", 0); s.set("volume", 12); s.set("lfod", 0)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("detune", det)
             for i in range(2):
                 s.set("vnote", 24, i); s.set("vlevel", 12, i)
                 s.set("vphase", PH_SUSTAIN, i); s.set("vcount", 8, i)
@@ -195,7 +196,7 @@ def lfo_vibrato_16bit(s, rep):
     rep.check("16-bit detune 0 -> voices in unison", d0 == 0, f"spread={d0}")
     rep.check("16-bit detune 15 -> voices spread apart (audible beat)", d15 >= 8,
               f"spread={d15}")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
 
 
 def detune_beat_hz(s, rep):
@@ -205,8 +206,8 @@ def detune_beat_hz(s, rep):
     results = []
     with s.frozen("trigger_voices"):
         for det in (8, 12, 15):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 11)
-            s.poke(LFO_LEVEL_U, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 11)
+            s.poke(LFO_PHASE, 0); s.poke(LFO_OFFSET, 0); s.set("lfod", 0)
             s.set("sustain_ped", 1); s.set("detune", det)
             for i in range(2):
                 s.set("vnote", 0, i); s.set("vlevel", 12, i)
@@ -227,26 +228,30 @@ def detune_beat_hz(s, rep):
 
 
 def waveform_harmonics(s, rep):
-    """SQUARE is odd-harmonic dominant; SQUARE and PURE are the same pure-tone
-    distortion (near-identical spectra); BUZZ/NOISE are the poly distortions."""
-    rep.section("quant: waveform harmonic identity (odd_even, SQUARE==PURE)")
+    """SQUARE is odd-harmonic dominant; GRIT (5-bit poly, replaced PURE which
+    was the same distortion as SQUARE) is a different spectrum; BUZZ/NOISE are
+    the other poly distortions."""
+    rep.section("quant: waveform harmonic identity (odd_even, GRIT != SQUARE)")
     feats = {}
     with s.frozen("trigger_voices"):
-        for wave, name in [(0, "SQUARE"), (1, "PURE"), (2, "BUZZ"), (3, "NOISE")]:
+        for wave, name in [(0, "SQUARE"), (1, "GRIT"), (2, "BUZZ"), (3, "NOISE")]:
             _hold(s, 12, wave=wave)               # idx 12: mid pitch, harmonics resolvable
             c = s.capture(f"harm_{name}", 26)
             feats[name] = (dsp.spectral_features(c), dsp.median_pitch(c))
-    sq, pu = feats["SQUARE"][0], feats["PURE"][0]
+    sq, gr = feats["SQUARE"][0], feats["GRIT"][0]
     rep.check("SQUARE is odd-harmonic dominant (odd_even>3)",
               sq["odd_even"] is not None and sq["odd_even"] > 3,
               f"odd_even={sq['odd_even']}")
-    rep.check("SQUARE and PURE are the same pure-tone distortion (close flatness)",
-              abs(sq["flatness"] - pu["flatness"]) < 0.03,
-              f"SQ={sq['flatness']:.3f} PU={pu['flatness']:.3f}")
-    rep.check("BUZZ/NOISE poly distortions differ from PURE",
-              feats["BUZZ"][0]["flatness"] > pu["flatness"] * 1.5
-              and feats["NOISE"][0]["flatness"] > pu["flatness"] * 1.5,
+    rep.check("GRIT is not the square's spectrum (centroid or pitch differ)",
+              abs(gr["centroid"] - sq["centroid"]) > 0.2 * sq["centroid"]
+              or abs(feats["GRIT"][1] - feats["SQUARE"][1]) > 0.1 * feats["SQUARE"][1],
+              f"centroid SQ={sq['centroid']:.0f} GR={gr['centroid']:.0f} "
+              f"pitch SQ={feats['SQUARE'][1]:.0f} GR={feats['GRIT'][1]:.0f}")
+    rep.check("BUZZ/NOISE poly distortions differ from SQUARE",
+              feats["BUZZ"][0]["flatness"] > sq["flatness"] * 1.5
+              and feats["NOISE"][0]["flatness"] > sq["flatness"] * 1.5,
               f"BUZZ={feats['BUZZ'][0]['flatness']:.3f} NOISE={feats['NOISE'][0]['flatness']:.3f}")
+
 
 
 SCENARIOS = [

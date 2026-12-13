@@ -1,0 +1,29 @@
+# Assemble, check the memory map and run the emulator-free behaviour check.
+# (The emulator suite, tools/synthtest, needs a patched AltirraSDL build and is
+# run locally before a merge.)
+name: build-and-check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the MADS assembler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fp-compiler
+          git clone --depth 1 https://github.com/tebe6502/Mad-Assembler.git /tmp/mads
+          cd /tmp/mads
+          fpc -Mdelphi -vh -O3 mads.pas
+          sudo install -m 755 mads /usr/local/bin/mads
+
+      - name: Assemble + memory-map check + offline behaviour check
+        run: ./build.sh check
+
+      - name: The committed binary matches the source
+        run: git diff --exit-code -- synth.xex

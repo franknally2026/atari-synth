@@ -293,7 +293,7 @@ def assert_no_collapse(rep, timeline, voice, name, floor=5):
 # Each axis: (param_name, [values]). Values are joystick/poke-settable work
 # vars. Keep value sets small; pairwise keeps the combo count tractable.
 DEFAULT_AXES = [
-    ("wave", [0, 1, 2]),          # SQUARE, PURE, BUZZ (NOISE handled separately)
+    ("wave", [0, 1, 2]),          # SQUARE, GRIT, BUZZ (NOISE handled separately)
     ("octave", [1, 3]),           # low / high register
     ("clock15", [0, 2]),          # NORMAL / 16-bit
     ("sus", [2, 8, 14]),
@@ -304,7 +304,7 @@ DEFAULT_AXES = [
 # Curated, musically-meaningful patches the user actually cares about. Each is
 # a dict of work-var -> value; the matrix runner adds invariants on top.
 CURATED_PRESETS = [
-    {"name": "pad",      "wave": 1, "sus": 14, "rel": 8, "lfod": 5, "lfor": 4, "detune": 6},
+    {"name": "pad",      "wave": 0, "sus": 14, "rel": 8, "lfod": 5, "lfor": 4, "detune": 6},
     {"name": "lead",     "wave": 0, "sus": 10, "rel": 3, "lfod": 8, "lfor": 9, "detune": 0},
     {"name": "fat-arp",  "wave": 0, "sus": 8,  "rel": 4, "lfod": 0, "detune": 12, "arp": 9},
     {"name": "buzzy",    "wave": 2, "sus": 12, "rel": 5, "lfod": 3, "detune": 4},

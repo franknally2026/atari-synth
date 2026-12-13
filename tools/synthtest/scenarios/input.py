@@ -3,18 +3,20 @@
   #2  Up/Down navigation auto-repeat (was edge-only; L/R adjust already repeated)
   #5  arrow keys mirror the joystick, Tab cycles pages, Return saves a preset.
 
-The Atari arrow keys are Ctrl + the -/=/+/* keys; Ctrl sets KBCODE bit6 ($40), so
-they arrive UNMASKED as $4E/$4F/$46/$47 (Up/Down/Left/Right). read_navkeys decodes
-them into kbd_dir, which update_input ORs into the joystick bits -> identical
+On real hardware the arrow keys read as the BARE base codes $0E/$0F/$06/$07
+(Up/Down/Left/Right) and Shift sets KBCODE bit6; the emulator bridge delivers them
+with a modifier bit instead. read_navkeys masks KBCODE to the base code (#$3F), so
+both work, and decodes the arrows into kbd_dir, which update_input ORs into the joystick bits -> identical
 nav/adjust/auto-repeat. Cooked keys land with variable latency, so key checks
 inject then scan frames for the watched address to change (like Synth.play()).
 """
+from ..harness import A  # addresses/constants from the listing
 
-CUR = 0x0600        # cur_param
-PAGE = 0x068D       # current panel page
-NAV_PREV = 0x06CF   # read_navkeys edge-detect latch
-PRESET_SLOT = 0x06C5
-BANK = 0x0700       # preset bank: slot * 18 saved bytes
+CUR = A.cur_param        # cur_param
+PAGE = A.page       # current panel page
+NAV_PREV = A.nav_prev   # read_navkeys edge-detect latch
+PRESET_SLOT = A.preset_slot
+BANK = 0x6180       # preset bank: slot * 18 saved bytes
 VOL = 1             # VOLUME param index (saved at slot offset +1)
 
 
@@ -80,7 +82,7 @@ def letter_shortcuts(s, rep):
         got = _tap(s, CUR, lambda k=key: s.key(k))
         rep.check(f"'{key}' jumps to param {exp}", got == exp, f"cur_param={got}")
     # cross-page: 'A' from the sequencer screen jumps to ARPEGGIO (param 10, page 0)
-    s.poke(CUR, 16); s.frame(4)
+    s.poke(CUR, A.PG2BASE); s.frame(4)
     got = _tap(s, CUR, lambda: s.key("A"))
     rep.check("'A' from the sequencer screen jumps to ARPEGGIO (cross-page)",
               got == 10 and s.peek(PAGE) == 0, f"cur_param={got} page={s.peek(PAGE)}")
@@ -93,7 +95,7 @@ def shift_letter_shortcuts(s, rep):
     #   ^W WAVEFORM(0)  ^O OCTAVE(2)  ^L LFO DEPTH(5)  ^R RELEASE(9)  ^A ARP MODE(11)
     #   ^P PRESET(15)  ^T TEMPO(16)  ^D DRUM(17)  ^H RHYTHM(18)
     jumps = [("W", 0), ("O", 2), ("L", 5), ("R", 9), ("A", 11),
-             ("P", 15), ("T", 16), ("D", 17), ("H", 18)]
+             ("P", 15), ("T", 19), ("D", 20), ("H", 21), ("E", 17), ("I", 18), ("N", 22)]
     for key, exp in jumps:
         s.poke(CUR, 1)                       # start on VOLUME (a PLAIN-shortcut param)
         got = _tap(s, CUR, lambda k=key: s.a.key(k, shift=True))
@@ -124,13 +126,19 @@ def inert_strike_16bit(s, rep):
     rep.section("ui: inert FX struck through in 16-bit clock mode (#3)")
     # GLIDE (param 14, FX screen / page 1) is dead in 16-bit -> its label gets a
     # strike line at the cell's middle row (scan 36+3=39). Check byte col 2 (x=16).
-    s.set("clock15", 2); s.poke(CUR, 14); s.frame(20)          # 16-bit, view GLIDE
+    s.set("clock15", 2); s.poke(CUR, 14); s.settle_display()  # 16-bit, view GLIDE
     struck = s.peek(s.fb_addr(16, 39))
-    rep.check("GLIDE struck through in 16-bit", struck == 0xFF, f"strikebyte={struck:#x}")
+    top = s.peek(s.fb_addr(16, 36))
+    # GLIDE is the FOCUSED label here (inverse video), so the strike is a DARK
+    # line through a lit cell (review 2 / R11: a lit line was invisible on it)
+    rep.check("GLIDE struck through in 16-bit", struck == 0x00 and top == 0xFF,
+              f"strikebyte={struck:#x} top={top:#x}")
     s.set("clock15", 0); s.poke(CUR, 0); s.frame(8)            # back to NORMAL
     s.poke(CUR, 14); s.frame(20)
     clean = s.peek(s.fb_addr(16, 39))
-    rep.check("GLIDE not struck in NORMAL mode", clean != 0xFF, f"byte={clean:#x}")
+    # (focused label = inverse video: a strike would be a DARK row, 0x00; the
+    # old `!= 0xFF` could not fail once R11 made the strike dark)
+    rep.check("GLIDE not struck in NORMAL mode", clean not in (0x00, 0xFF), f"byte={clean:#x}")
     s.poke(CUR, 0); s.frame(4)
 
 
@@ -142,7 +150,7 @@ def preset_names_flash(s, rep):
     s.poke(PRESET_SLOT, 2); s.frame(20)
     rep.check("slot 2 shows LEAD", s.cell(*VAL) == s.glyph(0x2C), "no L")   # 'L'
     # SAVED flash (saved_flash=$06D4 set on save; force cell redraw via prev_disp+15=$067F)
-    s.poke(0x06D4, 40); s.poke(0x067F, 0xFF); s.frame(4)
+    s.poke(A.saved_flash, 40); s.poke((A.prev_disp + 15), 0xFF); s.frame(4)
     rep.check("SAVED flash shows", s.cell(*VAL) == s.glyph(0x33), "no S")   # 'S'
     s.frame(60)
     rep.check("flash reverts to the name", s.cell(*VAL) == s.glyph(0x2C), "no L")

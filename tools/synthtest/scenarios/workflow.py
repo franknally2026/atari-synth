@@ -3,11 +3,12 @@ user actually drives the synth, with verification at each stage; plus golden
 spectral-fingerprint regression of the factory patches, capture determinism,
 full preset round-trip, and the clock-mode engine reset.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import dsp, notes
 from ..harness import PARAM_VARS, PH_SUSTAIN
 
-PRESET = 0x06C5
-DRUM = 0x06BD
+PRESET = A.preset_slot
+DRUM = A.drum_dec
 
 
 def _load_slot(s, slot):
@@ -19,8 +20,8 @@ def _freeze_modulation(s):
     """Stop LFO/detune/arp/portamento so a capture reflects the patch's steady
     timbre — far more stable for golden/round-trip comparison than a modulated
     (or gliding) one."""
-    s.set("lfod", 0); s.set("detune", 0); s.set("arp", 0); s.poke(0x06B6, 0)  # glide
-    s.poke(0x0665, 0); s.poke(0x0668, 0)            # lfo_level_u, lfo_offset
+    s.set("lfod", 0); s.set("detune", 0); s.set("arp", 0); s.poke(A.porta_rate, 0)  # glide
+    s.poke(A.lfo_phase, 0); s.poke(A.lfo_offset, 0)            # lfo_phase, lfo_offset
     s.frame(2)
 
 
@@ -29,7 +30,7 @@ def record_play_roundtrip(s, rep):
     recorded steps AND that playback re-triggers exactly those pitches. (The
     existing tests check record and playback separately, never as one flow.)"""
     rep.section("workflow: record a melody -> play it back -> verify pitches")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("octave", 2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("octave", 2)
     s.set("volume", 12); s.set("sus", 10); s.set("atk", 0); s.set("dec", 2); s.set("rel", 1)
     with s.frozen("read_keyboard"):
         for i in range(16):
@@ -43,7 +44,7 @@ def record_play_roundtrip(s, rep):
         rep.check("loop length = 3", s.get("seq_len") == 3, s.get("seq_len"))
         s.set("seq_rec", 0)
     # playback
-    s.set("lastv", 3); s.set("tempo", 12); s.set("seq_pos", 0); s.set("seq_timer", 1)
+    s.set("lastv", 3); s.set("tempo", 4); s.set("seq_pos", 0); s.set("seq_timer", 1)
     s.set("seq_play", 1)
     fired = set()
     for _ in range(60):
@@ -63,7 +64,7 @@ def melody_plus_drums(s, rep):
     pitched steps drive voices, the drum step fires channel 4 — both in one
     pattern (drum lane + melody coexisting)."""
     rep.section("workflow: pattern with melody + a drum step plays both")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("octave", 2); s.poke(DRUM, 8)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("octave", 2); s.poke(DRUM, 8)
     s.set("volume", 12); s.set("sus", 10); s.set("atk", 0); s.set("rel", 1)
     with s.frozen("read_keyboard"):
         for i in range(16):
@@ -73,9 +74,11 @@ def melody_plus_drums(s, rep):
         for n in (0, 0xFD, 7):                       # note, DRUM ('1' key), note
             s.set("note_idx", n); s.frame(3); s.set("note_idx", 0xFF); s.frame(3)
         steps = [s.get("seq_notes", i) for i in range(3)]
-        rep.check("recorded melody+drum pattern", steps == [0, 0xFD, 7], steps)
+        lane = s.peek(A.seq_drum, 3)
+        rep.check("recorded melody+drum pattern (drum on its own lane)",
+                  steps == [0, 0xFF, 7] and lane == [0, 1, 0], f"notes={steps} lane={lane}")
         s.set("seq_rec", 0)
-    s.set("lastv", 3); s.set("tempo", 10); s.set("seq_pos", 0); s.set("seq_timer", 1)
+    s.set("lastv", 3); s.set("tempo", 2); s.set("seq_pos", 0); s.set("seq_timer", 1)
     s.set("seq_play", 1)
     pitched, drum_hit = set(), 0
     for _ in range(80):
@@ -86,7 +89,7 @@ def melody_plus_drums(s, rep):
             if after[i] != before[i] and after[i] != 0xFF:
                 pitched.add(after[i])
         drum_hit = max(drum_hit, s.chan(4)[1] & 0x0F)
-    s.set("seq_play", 0); s.poke(DRUM, 0); s.poke(0x06BE, 0)
+    s.set("seq_play", 0); s.poke(DRUM, 0); s.poke(A.drum_level, 0)
     # coexistence is the point (full melody fidelity is covered by the round-trip
     # test): a melody note AND the drum both fire from the one pattern
     rep.check("melody steps fire a pitched voice", len(pitched & {24, 31}) >= 1, sorted(pitched))
@@ -94,13 +97,14 @@ def melody_plus_drums(s, rep):
 
 
 def preset_roundtrip_all_params(s, rep):
-    """Full preset fidelity: set all 18 saved params (everything except the PRESET
+    """Full preset fidelity: set all 21 saved params (everything except the PRESET
     selector at idx 15) to a known signature, save, perturb every one, reload —
     assert they all restore exactly and the PRESET selector itself is not stored."""
-    rep.section("workflow: full 18-param preset round-trip")
+    rep.section("workflow: full 21-param preset round-trip")
     # distinct value within each param's range; idx 15 (PRESET) is skipped
-    sig = {0: 2, 1: 11, 2: 3, 3: 1, 4: 6, 5: 9, 6: 7, 7: 4, 8: 13,
-           9: 10, 10: 8, 11: 3, 12: 9, 13: 2, 14: 6, 16: 5, 17: 12, 18: 7}
+    sig = {0: 2, 1: 11, 2: 1, 3: 1, 4: 6, 5: 9, 6: 7, 7: 4, 8: 13,
+           9: 10, 10: 8, 11: 3, 12: 9, 13: 2, 14: 6, 16: 2, 17: 3, 18: 9, 19: 5, 20: 12, 21: 7}
+    assert set(sig) == set(range(A.NSAVE + 1)) - {15}
     _load_slot(s, 0)
     s.set("curparam", 15); s.frame(8)
     for idx, v in sig.items():
@@ -113,16 +117,21 @@ def preset_roundtrip_all_params(s, rep):
     # reload slot 0
     s.poke(PRESET, 2); s.frame(6); s.poke(PRESET, 0); s.frame(10)
     bad = {idx: (s.get_param(idx), v) for idx, v in sig.items() if s.get_param(idx) != v}
-    rep.check("all 18 saved params restore exactly", not bad,
+    rep.check("all 21 saved params restore exactly", not bad,
               "ok" if not bad else f"mismatch {bad}")
     rep.check("PRESET selector itself is not stored (stays slot 0)",
               s.get_param(15) == 0, s.get_param(15))
+    # SWING belongs to the pattern, not the patch: a load must leave it alone
+    s.set("swing", 9); s.frame(2)
+    s.poke(PRESET, 2); s.frame(6); s.poke(PRESET, 0); s.frame(10)
+    rep.check("SWING is not part of a preset (a load leaves it alone)", s.get("swing") == 9, s.get("swing"))
+    s.set("swing", 0)
     # Hygiene: this test SAVED a synthetic patch over factory slot 0 in the bank
     # and left every live param perturbed. Restore the factory INIT patch into
     # slot 0 and reset the live state so downstream scenarios (golden_fingerprints,
     # full_user_session) see a clean synth. (preset_factory slot 0 = INIT.)
-    init = {0: 1, 1: 10, 2: 2, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 8, 9: 3,
-            10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 8, 17: 0, 18: 0}
+    init = {0: 0, 1: 10, 2: 2, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 8, 9: 3,
+            10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 0, 17: 0, 18: 0, 19: 8, 20: 0, 21: 0}
     for idx, v in init.items():
         s.set(PARAM_VARS[idx], v)
     s.set("curparam", 15); s.frame(4)
@@ -160,9 +169,9 @@ def capture_determinism(s, rep):
     rep.section("workflow: capture determinism (same patch twice)")
     def grab():
         with s.frozen("trigger_voices"):
-            s.set("clock15", 0); s.poke(0x0689, 0); s.set("wave", 1); s.set("volume", 13)
-            s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)  # glide
-            s.poke(0x0665, 0); s.poke(0x0668, 0)
+            s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("wave", 0); s.set("volume", 13)
+            s.set("sus", 14); s.set("lfod", 0); s.set("detune", 0); s.poke(A.porta_rate, 0)  # glide
+            s.poke(A.lfo_phase, 0); s.poke(A.lfo_offset, 0)
             s.set("vnote", 0, 0); s.set("vlevel", 13, 0)   # idx 0 (~262Hz): rock-solid pitch
             s.set("vphase", PH_SUSTAIN, 0); s.set("vcount", 8, 0); s.set("held", 0)
             c = s.capture("determinism", 26)
@@ -195,19 +204,19 @@ def full_user_session(s, rep):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.set("held", 0xFF); s.frame(2)
     # A: build a patch and capture it
-    s.set("clock15", 0); s.poke(0x0689, 0)
-    # A clean, unmodulated PURE patch at a low octave -> rock-solid pitch + RMS,
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0)
+    # A clean, unmodulated SQUARE patch at a low octave -> rock-solid pitch + RMS,
     # so the save->reload round-trip can be compared acoustically without noise.
     # Fully specify EVERY saved param (skip 15 PRESET) so this stage is immune to
     # whatever a prior scenario left behind (e.g. a leaked detune smears the
     # capture and the A!=D comparison fails for reasons unrelated to presets).
     # New 3-page index order: 0 wave 1 vol 2 oct 3 clk 4 lfor 5 lfod | 6 atk 7 dec
     # 8 sus 9 rel 10 arp 11 arpm | 12 det 13 hpf 14 glide | 16 tempo 17 drum 18 rhythm
-    clean = {0: 1, 1: 13, 2: 0, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 12, 9: 4,
-             10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 8, 17: 0, 18: 0}
+    clean = {0: 0, 1: 13, 2: 0, 3: 0, 4: 8, 5: 0, 6: 0, 7: 2, 8: 12, 9: 4,
+             10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 16: 0, 17: 0, 18: 0, 19: 8, 20: 0, 21: 0}
     for idx, v in clean.items():
         s.set(PARAM_VARS[idx], v)
-    s.poke(0x0665, 0); s.poke(0x0668, 0); s.frame(2)
+    s.poke(A.lfo_phase, 0); s.poke(A.lfo_offset, 0); s.frame(2)
     with s.held_key(0):
         clipA = s.capture("sess_A", 28)
     pA, rA = dsp.median_pitch(clipA), dsp.rms(clipA)
@@ -217,6 +226,7 @@ def full_user_session(s, rep):
     s.set("curparam", 15); s.frame(8)
     s.joy(0, "centre", fire=True); s.frame(8); s.joy(0, "centre"); s.frame(3)   # save slot 0
     s.set("curparam", 0); s.frame(4)
+    s.drain()                                    # no queued key may leak into B
     with s.frozen("read_keyboard"):
         for i in range(16):
             s.set("seq_notes", 0xFF, i)
@@ -225,12 +235,14 @@ def full_user_session(s, rep):
         for n in (0, 4, 7):
             s.set("note_idx", n); s.frame(3); s.set("note_idx", 0xFF); s.frame(3)
         s.set("seq_rec", 0)
-    s.set("octave", 2); s.set("lastv", 3); s.set("tempo", 10)
+    s.set("octave", 2); s.set("lastv", 3); s.set("tempo", 2)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
+    stepsB = [s.get("seq_notes", i) for i in range(4)] + [s.get("seq_len")]
     clipB = s.capture("sess_B", 80)
     s.set("seq_play", 0)
     rep.check("B: recorded pattern plays several pitches", len(dsp.distinct_pitches(clipB)) >= 2,
-              f"heard={sorted(dsp.distinct_pitches(clipB))}")
+              f"heard={sorted(dsp.distinct_pitches(clipB))} steps+len={stepsB} "
+              f"held={s.get('held')} note={s.get('note_idx')}")
     # C: load a clearly different factory patch (slot 2 LEAD: bright, high octave)
     _load_slot(s, 2)
     _freeze_modulation(s)

@@ -11,6 +11,11 @@ echo "built synth.xex"
 # a packed variable overruns its neighbour. (set -e aborts on a non-zero exit.)
 python3 tools/memcheck.py
 
+# optional: emulator-free behaviour check of the binary just built (~10 s)
+if [ "$1" = "check" ]; then
+    python3 tools/offline/check.py
+fi
+
 if [ "$1" = "run" ]; then
     atari800 -pal synth.xex
 fi

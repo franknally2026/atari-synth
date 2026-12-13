@@ -5,6 +5,7 @@ Synth/Timeline/Reporter framework, with the key upgrade that envelope behaviour
 is asserted over a *timeline* (the sequencer near-silence bug class), not a
 single frame.
 """
+from ..harness import A  # addresses/constants from the listing
 from ..scenario import Timeline
 from ..harness import (PH_IDLE, PH_ATTACK, PH_SUSTAIN, PH_RELEASE, FB1, PARAM_VARS)
 
@@ -62,8 +63,8 @@ def drum_key_reachable(s, rep):
     fires a drum hit on channel 4 — i.e. the drum is reachable through real
     user input, not just by poking $FD."""
     rep.section("drum trigger reachable: the '1' key fires a drum")
-    DRUM = 0x06BD
-    s.set("clock15", 0); s.poke(0x0689, 0); s.poke(DRUM, 8)   # enable the drum
+    DRUM = A.drum_dec
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.poke(DRUM, 8)   # enable the drum
     # use the proven cooked-key helper (drains the key queue, scans for the
     # key-down frame) — the same path the pitch-key tests use
     registered = s.play("1")
@@ -76,7 +77,7 @@ def drum_key_reachable(s, rep):
               registered is True and ni == 0xFD, f"registered={registered} note_idx={ni:#x}")
     rep.check("pressing '1' fires a drum hit on channel 4", peak >= 12,
               f"ch4 peak level={peak}")
-    s.poke(DRUM, 0); s.poke(0x06BE, 0)          # drum off, clear level
+    s.poke(DRUM, 0); s.poke(A.drum_level, 0)          # drum off, clear level
 
 
 def polyphony(s, rep):
@@ -123,12 +124,12 @@ def sequencer_audibility(s, rep):
     must SUSTAIN across the step, not attack then collapse to near-silence.
     Asserted over the level timeline."""
     rep.section("sequencer step audibility (no near-silence collapse)")
-    SEQ_NOTES = 0x0691
+    SEQ_NOTES = A.seq_notes
     for i in range(16):
         s.poke(SEQ_NOTES + i, 0xFF)
     s.poke(SEQ_NOTES, 5)
     s.set("volume", 10); s.set("sus", 8); s.set("atk", 0); s.set("dec", 2)
-    s.set("tempo", 4); s.set("seq_rec", 0)
+    s.set("tempo", 0); s.set("seq_rec", 0)
     s.set("seq_pos", 0); s.set("seq_timer", 1); s.set("seq_play", 1)
     tl = s.timeline(30)
     s.set("seq_play", 0)
@@ -141,7 +142,8 @@ def gr8_ui(s, rep):
     dl = s.label_addr("dlist")
     sdl = s.peek(0x0230) | (s.peek(0x0231) << 8)
     rep.check("display list installed", sdl == dl, f"{sdl:04X}!={dl:04X}")
-    rep.check("SDMCTL=$22", s.peek(0x022F) == 0x22, hex(s.peek(0x022F)))
+    rep.check("SDMCTL=$3A (screen + player DMA, single-line PM)", s.peek(0x022F) == 0x3A,
+              hex(s.peek(0x022F)))
     # VOLUME number cell is an 8-scanline glyph at byte col 13, scan 36 (read
     # the column vertically, one byte per scanline — not 8 bytes across).
     def glyph_col(col, scan):
@@ -164,7 +166,8 @@ def param_nav_and_clamp(s, rep):
         s.joy(0, "down"); s.frame(3); s.joy(0, "centre"); s.frame(3)
     rep.check("DOWN x5 -> LFO DEPTH (param 5)", s.get("curparam") == 5, s.get("curparam"))
     # clamp: RIGHT to max, LEFT to min, for a representative spread of params
-    for pidx, name, hi_exp in [(1, "VOLUME", 15), (2, "OCTAVE", 4),
+    for pidx, name, hi_exp in [(1, "VOLUME", 15), (2, "OCTAVE", 2),   # NORMAL clock: capped at +0 (P3)
+                              
                                (4, "LFO RATE", 15), (6, "ATTACK", 15), (8, "SUSTAIN", 15),
                                (10, "ARPEGGIO", 15), (11, "ARP MODE", 3)]:
         s.set("curparam", pidx); s.frame(2)
@@ -198,8 +201,9 @@ def switch_glyphs(s, rep):
     s.set("wave", 0); s.frame(2); w0 = row(72, 16, 12)
     s.set("wave", 3); s.frame(2); w3 = row(72, 16, 12)
     rep.check("WAVEFORM selection box moves with wave", w0 != w3, "box static")
-    s.set("clock15", 0); s.frame(2); c0 = row(30 * 8, 58, 8)
-    s.set("clock15", 2); s.frame(2); c1 = row(30 * 8, 58, 8)
+    # CLOCK widget: param 3, scan 76, name cells in cols 9-18
+    s.set("clock15", 0); s.settle_display(); c0 = row(9 * 8, 78, 10)
+    s.set("clock15", 2); s.settle_display(); c1 = row(9 * 8, 78, 10)
     rep.check("CLOCK name changes with mode", c0 != c1, "name static")
     s.set("wave", 0); s.set("clock15", 0); s.frame(2)
     s.screenshot("16_switches.png")
@@ -216,11 +220,11 @@ def vu_meters(s, rep):
         w = lvl * 3
         return s.px(MET_X[v] + w // 2, 11) == 1 and s.px(MET_X[v] + w + 3, 11) == 0
 
-    s.reset_voices(); s.set("curparam", 0); s.frame(2)
+    s.reset_voices(); s.set("curparam", 0); s.settle_display()
     with s.frozen("trigger_voices"):
         s.set("volume", 15); s.set("sus", 12); s.set("dec", 0); s.set("rel", 0)
         s.set("vnote", 24, 0); s.set("vphase", PH_SUSTAIN, 0); s.set("vlevel", 12, 0)
-        s.set("vcount", 1, 0); s.set("held", 0); s.frame(6)
+        s.set("vcount", 1, 0); s.set("held", 0); s.frame(20)   # 1 level/frame ballistics
         l0 = s.get("vlevel", 0)
         rep.check("voice0 meter matches its level", bar_ok(0, l0), f"lvl={l0}")
         s.set("held", 0xFF); s.frame(40)
@@ -228,7 +232,7 @@ def vu_meters(s, rep):
                   s.get("vlevel", 0) == 0 and bar_ok(0, 0), f"lvl={s.get('vlevel', 0)}")
         # a different voice uses its own bar
         s.set("sus", 10); s.set("vnote", 24, 2); s.set("vphase", PH_SUSTAIN, 2)
-        s.set("vlevel", 10, 2); s.set("vcount", 1, 2); s.set("held", 2); s.frame(6)
+        s.set("vlevel", 10, 2); s.set("vcount", 1, 2); s.set("held", 2); s.frame(20)
         rep.check("voice2 uses its own bar, voice0 clear",
                   bar_ok(2, s.get("vlevel", 2)) and s.px(MET_X[0] + 2, 11) == 0,
                   f"lvl2={s.get('vlevel', 2)}")
@@ -260,7 +264,7 @@ def clock_toggle_in_place(s, rep):
     # clock=0/NORMAL (boot default) is where the bug showed (NORMAL -> "R08L" over
     # SUSTAIN). draw_clk_toggle now reads its position from the tables, so if NORMAL
     # renders in CLOCK's own cell, every mode does (same code path, different string).
-    s.set("clock15", 0); s.poke(0x0689, 0); s.set("curparam", 3); s.frame(10)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.set("curparam", 3); s.frame(10)
     nm = read6(clk_col, clk_scan).rstrip()
     lg, rg = s.cell(sus_num - 1, sus_scan), s.cell(sus_num + 2, sus_scan)
     rep.check("CLOCK shows its mode name in CLOCK's own row", nm == "NORMAL", f"name={nm!r}")
@@ -275,22 +279,23 @@ def panel_value_cells_isolated(s, rep):
     2-digit value and verify each value reads correctly with BLANK gutters on both
     sides. Positions are read from the binary so this tracks any layout change."""
     rep.section("UI: knob value cells are isolated (no cross-param bleed)")
-    special = {0, 2, 3, 15}        # WAVE icons, OCT widget, CLK toggle, PRESET name
+    special = {0, 2, 3, 15, 16, 17, A.PG2BASE}   # WAVE icons, OCT widget, named values (CLOCK,
+                                                # LFO DEST/SHAPE), PRESET name, TEMPO (BPM)
     pnm = s.label_addr("p_numcol"); psc = s.label_addr("p_scan")
-    knobs = [i for i in range(19) if i not in special]
+    knobs = [i for i in range(A.NPARAM) if i not in special]
     saved = {i: s.get(PARAM_VARS[i]) for i in knobs}
     for i in knobs:
         s.set(PARAM_VARS[i], 3)    # 3 <= every param's max -> renders "03", never "OFF"
     d0, d3 = s.glyph(0x10), s.glyph(0x13)
     bad = []
     for idx in knobs:
-        page = 0 if idx < 12 else (1 if idx < 16 else 2)
+        page = 0 if idx < 12 else (1 if idx < A.PG2BASE else 2)
         s.set("curparam", idx)
         for _ in range(24):
             s.frame(1)
             if s.get("page") == page:
                 break
-        s.poke(0x06AA, 1); s.frame(4)              # force a clean panel redraw
+        s.poke(A.seq_dirty, 1); s.settle_display()      # force a clean panel redraw
         nc = s.peek(pnm + idx); sc = s.peek(psc + idx)
         lg, rg = s.cell(nc - 1, sc), s.cell(nc + 2, sc)
         ok = s.cell(nc, sc) == d0 and s.cell(nc + 1, sc) == d3

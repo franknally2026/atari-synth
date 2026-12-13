@@ -9,6 +9,7 @@ test here — we're asserting the bridge contract the rest of the
 scenarios assume. Run early so a stale AltirraSDL surfaces with a clear
 failure, not a confusing downstream one.
 """
+from ..harness import A  # addresses/constants from the listing
 from .. import notes
 from ..harness import PH_SUSTAIN
 from ..scenario import assert_engine_faithful_via_state
@@ -16,10 +17,10 @@ from ..scenario import assert_engine_faithful_via_state
 
 def _hold(s, idx, mode):
     """Hold voice 0 in SUSTAIN at chromatic index `idx` in clock `mode`."""
-    s.set("clock15", mode); s.poke(0x0689, mode)
-    s.set("wave", 1); s.set("volume", 12); s.set("sus", 14)
-    s.set("lfod", 0); s.set("detune", 0); s.poke(0x06B6, 0)
-    s.poke(0x0665, 0); s.poke(0x0668, 0)
+    s.set("clock15", mode); s.poke(A.prev_clkm, mode)
+    s.set("wave", 0); s.set("volume", 12); s.set("sus", 14)
+    s.set("lfod", 0); s.set("detune", 0); s.poke(A.porta_rate, 0)
+    s.poke(A.lfo_phase, 0); s.poke(A.lfo_offset, 0)
     for i in range(4):
         s.set("vlevel", 0, i); s.set("vphase", 0, i)
     s.set("vnote", idx, 0); s.set("vlevel", 12, 0)
@@ -74,7 +75,7 @@ def audio_state_clock_labels(s, rep):
         st = s.audio_state()
         c1 = st["channels"][0]["clock"]
         rep.check("15K: ch1 clock is '15kHz'", c1 == "15kHz", c1)
-    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
 
 
 def audio_state_faithful(s, rep):
@@ -95,7 +96,7 @@ def audio_state_faithful(s, rep):
                 assert_engine_faithful_via_state(
                     rep, s, f"{mode_name} idx{idx:>2}",
                     voice=0, idx=idx, mode=mode, tol_cents=1.0)
-    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
     s.reset_voices()
 
 
@@ -121,7 +122,7 @@ def audio_state_freq_matches_division(s, rep):
             rep.check(f"{mode_name}: freq_hz*2*period_cycles ≈ master PAL clock",
                       err < 0.001,
                       f"recovered={recovered:.0f} vs {notes.CLK_179:.0f} ({err*100:.2f}%, clock={ch['clock']})")
-    s.set("clock15", 0); s.poke(0x0689, 0); s.frame(2)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(2)
     s.reset_voices()
 
 
@@ -137,7 +138,7 @@ def joy_burst_then_key_regression(s, rep):
     rep.section("bridge: JOY-burst-then-KEY (#72 regression)")
     for burst_n in (12, 50):
         s.reset_voices()
-        s.set("clock15", 0); s.poke(0x0689, 0); s.frame(4); s.drain()
+        s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(4); s.drain()
         # alternating direction/centre is the exact repro pattern from #72
         for i in range(burst_n):
             s.joy(0, "down" if i % 2 == 0 else "centre"); s.frame(2)

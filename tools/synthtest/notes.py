@@ -100,14 +100,23 @@ def nearest_et(freq):
     return (f"{_SEMI[midi % 12]}{octave}", midi, cents(freq, ref))
 
 
+def asm_lines():
+    """Every source line: synth.asm plus the files it includes (src/*.asm)."""
+    import glob
+    out = []
+    for path in [ASM] + sorted(glob.glob(os.path.join(os.path.dirname(ASM), "src", "*.asm"))):
+        with open(path) as f:
+            out += f.readlines()
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Tables parsed from synth.asm (.byte rows under a label until the next label).
 # ---------------------------------------------------------------------------
 def _parse_byte_table(label, _cache={}):
     if label in _cache:
         return _cache[label]
-    with open(ASM) as f:
-        lines = f.readlines()
+    lines = asm_lines()
     vals, capturing = [], False
     label_re = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\b')
     for line in lines:
@@ -142,6 +151,17 @@ def _parse_byte_table(label, _cache={}):
 def chromatic():
     """8-bit AUDF divisor per absolute chromatic index (0 = labelled C2)."""
     return _parse_byte_table("chromatic")
+
+
+def chrom15():
+    """15 KHZ AUDF divisor per absolute chromatic index (its own table since
+    review 2: the NORMAL table played ~30 cents flat at 1773447/114 Hz)."""
+    return _parse_byte_table("chrom15")
+
+
+def audf_table(mode=MODE_NORMAL):
+    """The 8-bit AUDF table the engine uses in `mode`."""
+    return chrom15() if mode == MODE_15K else chromatic()
 
 
 def chrom16():
@@ -179,7 +199,7 @@ def predicted_freq(idx, mode=MODE_NORMAL):
     if mode == MODE_16BIT:
         lo, hi = chrom16()[idx]
         return pokey_freq_16bit(lo, hi)
-    audf = chromatic()[idx]
+    audf = audf_table(mode)[idx]
     return audf_freq(audf, mode)
 
 
