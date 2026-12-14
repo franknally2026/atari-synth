@@ -263,6 +263,8 @@ def convert(a):
     t0 = q2t(a.from_q)
     t1 = q2t(a.to_q) if a.to_q is not None else None
 
+    vel = {}                                    # (start tick, key) -> MIDI velocity
+
     def part(spec):
         res = []
         for tn in (int(x) for x in spec.split(",") if x != ""):
@@ -273,6 +275,7 @@ def convert(a):
                 st = round((s - t0) * TICKS_PER_Q / ppq)
                 en = max(st + 1, round((e - t0) * TICKS_PER_Q / ppq))
                 res.append((st, en, k + a.transpose))
+                vel[(st, k + a.transpose)] = max(v, vel.get((st, k + a.transpose), 0))
         return res
 
     lead = [(s, e, k + 12 * a.lead_octave) for s, e, k in part(a.lead)]
@@ -360,8 +363,25 @@ def convert(a):
     ev = []                                               # (tick, order, bytes)
     for t, idx in tempos:
         ev.append((t, 0, [0xC3, idx]))
+    # dynamics: the score's velocities -> "melody n levels below VOLUME" events
+    # ($50+n), only when the melody's velocities actually vary
+    lead_vel = [vel.get((t, k - 12 * a.lead_octave)) for t, k in lead_line if k is not None]
+    lead_vel = [v for v in lead_vel if v is not None]
+    dyn = a.dynamics and len(set(lead_vel)) > 1
+    vmin, vmax = (min(lead_vel), max(lead_vel)) if dyn else (0, 0)
+    att_now, n_dyn = None, 0
     for t, k in lead_line:
+        if k is not None and dyn:
+            v = vel.get((t, k - 12 * a.lead_octave))
+            if v is not None:
+                att = round((vmax - v) / (vmax - vmin) * a.dynamics_range)
+                if att != att_now:
+                    ev.append((t, 1, [0x50 + att]))
+                    att_now, n_dyn = att, n_dyn + 1
         ev.append((t, 1, [0xC1] if k is None else [lead_byte(idx_of(fold_midi(k, mode), mode))]))
+    if dyn:
+        report.append(f"  dynamics: velocities {vmin}..{vmax} -> the melody 0..{a.dynamics_range} levels "
+                      f"below VOLUME ({n_dyn} changes)")
     for t, k in bass_line:
         ev.append((t, 1, [0xC2] if k is None else [bass_byte(idx_of(fold_midi(k, mode), mode))]))
     ev.append((end, 2, [0xC1, 0xC2]))
@@ -385,7 +405,7 @@ def convert(a):
     patch[18] = first_tempo
     patch = [min(v, m) for v, m in zip(patch, PATCH_MAX)]
     name = a.name.upper()[:6].ljust(6)
-    header = list(name.encode("ascii")) + patch + [0] + groove
+    header = list(name.encode("ascii")) + patch + [max(0, min(15, a.bass_level))] + groove
     assert len(header) == HEADER_LEN
     nl = sum(1 for e in ev if e[2][0] <= 0x4F)
     nb = sum(1 for e in ev if 0x80 <= e[2][0] <= 0xC0 or 0xC4 <= e[2][0] <= 0xD2)
@@ -416,7 +436,12 @@ def main(argv=None):
                    help="move the melody (lead) by whole octaves, e.g. -1 (the bass stays)")
     p.add_argument("--strict", action="store_true",
                    help="refuse unless faithful: written key, no note moved an octave, all in tune")
-    p.add_argument("--bass-level", type=int, default=10, help="BASS level the release is planned for (frames)")
+    p.add_argument("--bass-level", type=int, default=10,
+                   help="the song's BASS level (stored in the header; also the bass release planned for)")
+    p.add_argument("--no-dynamics", dest="dynamics", action="store_false",
+                   help="ignore the score's velocities (default: use them when they vary)")
+    p.add_argument("--dynamics-range", type=int, default=6,
+                   help="levels between the softest and the loudest melody note (default 6)")
     p.add_argument("--min-ring", type=float, default=0.5,
                    help="never shorten a note below this fraction of its written length (default 0.5)")
     p.add_argument("--asm")

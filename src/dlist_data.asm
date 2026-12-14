@@ -76,7 +76,7 @@ hint_d3    .byte "SPACE=REST  BKSP=UNDO  OPTION=ACCENT",$FF ; step entry (35 cha
 hint_d4    .byte "ANY KEY = BACK TO THE PANEL",$FF   ; help page (27 chars)
 hint_lo    .byte <hint_d0,<hint_d1,<hint_d2,<hint_d3,<hint_d4,<hint_d5
 hint_hi    .byte >hint_d0,>hint_d1,>hint_d2,>hint_d3,>hint_d4,>hint_d5
-hint_col   .byte 6,1,1,2,6,3                     ; centre col per hint = (40-len)/2
+hint_col   .byte 6,1,1,2,6,2                     ; centre col per hint = (40-len)/2
 
 ; PRESET slot names (5 cells, space-padded so they overwrite cleanly) + SAVED flash
 txt_saved  .byte "SAVED",$FF
