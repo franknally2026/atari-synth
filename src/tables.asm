@@ -29,16 +29,17 @@ param_lo
         .byte <wave_idx,<volume,<octave,<clock15,<lfo_rate,<lfo_depth
         .byte <atk_rate,<dec_rate,<sus_level,<rel_rate,<arp_rate,<arp_mode
         .byte <detune,<hpf_cut,<porta_rate,<preset_slot,<lfo_dest,<lfo_shape,<pitch_env
-        .byte <tempo,<drum_dec,<drum_beat,<swing
+        .byte <tempo,<drum_dec,<drum_beat,<swing,<song_sel,<bass_vol
 param_hi
         .byte >wave_idx,>volume,>octave,>clock15,>lfo_rate,>lfo_depth
         .byte >atk_rate,>dec_rate,>sus_level,>rel_rate,>arp_rate,>arp_mode
         .byte >detune,>hpf_cut,>porta_rate,>preset_slot,>lfo_dest,>lfo_shape,>pitch_env
-        .byte >tempo,>drum_dec,>drum_beat,>swing
+        .byte >tempo,>drum_dec,>drum_beat,>swing,>song_sel,>bass_vol
 param_max
-        .byte 3,15,4,2,15,15, 15,15,15,15,15,3, 15,15,15,3,2,3,15, 15,15,15,15
+        .byte 3,15,4,2,15,15, 15,15,15,15,15,3, 15,15,15,3,2,3,15, 15,15,15,15, 0,15
+; (SONG's range in param_max / param_maxp1 is set by the directory: song_dir)
 param_maxp1
-        .byte 4,16,5,3,16,16, 16,16,16,16,16,4, 16,16,16,4,3,4,16, 16,16,16,16
+        .byte 4,16,5,3,16,16, 16,16,16,16,16,4, 16,16,16,4,3,4,16, 16,16,16,16, 1,16
 
 ; ----- parameter descriptor tables (NPARAM entries) -------------------------
 ; INDEX ORDER == VISUAL ORDER so UP/DOWN steps through the panel as drawn
@@ -51,38 +52,39 @@ p_kind
         .byte K_KNOB,K_KNOB,K_KNOB,K_KNOB                 ; 12 DETUNE 13 HPF 14 GLIDE 15 PRESET
         .byte K_CLK,K_CLK,K_KNOB                          ; 16 LFO DEST 17 LFO SHAPE 18 PITCH ENV
         .byte K_BPM,K_KNOB,K_KNOB,K_KNOB                  ; 19 TEMPO 20 DRUM 21 RHYTHM 22 SWING
+        .byte K_CLK,K_KNOB                                ; 23 SONG 24 BASS
 p_scan
         .byte 16,36,56,76,96,110, 16,36,56,76,96,110
-        .byte 16,16,36,36,56,56,76, 16,16,36,36
+        .byte 16,16,36,36,56,56,76, 16,16,36,36, 96,96
 p_lblcol
         .byte 1,1,1,1,1,1, 21,21,21,21,21,21
-        .byte 1,21,1,21,1,21,1, 1,21,1,21
+        .byte 1,21,1,21,1,21,1, 1,21,1,21, 1,21
 p_knobcx
         .byte 86,86,86,86,86,86, 246,246,246,246,246,246
-        .byte 86,246,86,246,86,246,86, 86,246,86,246
+        .byte 86,246,86,246,86,246,86, 86,246,86,246, 86,246
 p_numcol
         .byte 13,13,13,13,13,13, 33,33,33,33,33,33
-        .byte 13,33,13,33,13,33,13, 13,33,13,33
+        .byte 13,33,13,33,13,33,13, 13,33,13,33, 13,33
 p_vaddr_lo
         .byte <wave_idx,<volume,<octave,<clock15,<lfo_rate,<lfo_depth
         .byte <atk_rate,<dec_rate,<sus_level,<rel_rate,<arp_rate,<arp_mode
         .byte <detune,<hpf_cut,<porta_rate,<preset_slot,<lfo_dest,<lfo_shape,<pitch_env
-        .byte <tempo,<drum_dec,<drum_beat,<swing
+        .byte <tempo,<drum_dec,<drum_beat,<swing,<song_sel,<bass_vol
 p_vaddr_hi
         .byte >wave_idx,>volume,>octave,>clock15,>lfo_rate,>lfo_depth
         .byte >atk_rate,>dec_rate,>sus_level,>rel_rate,>arp_rate,>arp_mode
         .byte >detune,>hpf_cut,>porta_rate,>preset_slot,>lfo_dest,>lfo_shape,>pitch_env
-        .byte >tempo,>drum_dec,>drum_beat,>swing
+        .byte >tempo,>drum_dec,>drum_beat,>swing,>song_sel,>bass_vol
 p_lblptr_lo
         .byte <txt_wave,<txt_vol,<txt_oct,<txt_clk,<txt_lfor,<txt_lfod
         .byte <txt_atk,<txt_dec,<txt_sus,<txt_rel,<txt_arp,<txt_arpm
         .byte <txt_det,<txt_hpf,<txt_porta,<txt_preset,<txt_lfodst,<txt_lfoshp,<txt_penv
-        .byte <txt_tempo,<txt_drum,<txt_dbeat,<txt_swing
+        .byte <txt_tempo,<txt_drum,<txt_dbeat,<txt_swing,<txt_song,<txt_bass
 p_lblptr_hi
         .byte >txt_wave,>txt_vol,>txt_oct,>txt_clk,>txt_lfor,>txt_lfod
         .byte >txt_atk,>txt_dec,>txt_sus,>txt_rel,>txt_arp,>txt_arpm
         .byte >txt_det,>txt_hpf,>txt_porta,>txt_preset,>txt_lfodst,>txt_lfoshp,>txt_penv
-        .byte >txt_tempo,>txt_drum,>txt_dbeat,>txt_swing
+        .byte >txt_tempo,>txt_drum,>txt_dbeat,>txt_swing,>txt_song,>txt_bass
 ; Char index of each label's shortcut letter (underlined). FIRST-LETTER scheme
 ; (2026-06-15): shortcut = first letter of the name where possible; piano-key first
 ; letters (W O R P T) need SHIFT; screen-1 params win letter collisions.
@@ -92,18 +94,18 @@ p_lblptr_hi
 p_hl
         .byte 0,0,0,0,0,0
         .byte 5,0,0,0,0,0
-        .byte 4,0,0,0,1,8,1, 0,0,1,3
+        .byte 4,0,0,0,1,8,1, 0,0,1,3, 3,0
 ; 1 = this param's shortcut is a SHIFT+letter (drawn opposite video to its label)
 p_hl_shift
         .byte 1,0,1,0,0,1
         .byte 0,0,0,1,0,1
-        .byte 0,0,0,1,0,1,1, 1,1,1,1
+        .byte 0,0,0,1,0,1,1, 1,1,1,1, 1,0
 ; 1 = inert in 16-BIT clock mode (channels 3/4 are paired): HP FILTER(13), GLIDE(14),
 ; DRUM(20), RHYTHM(21). Struck through when clock15 = 2 so users don't twiddle dead ones.
 p_inert16
         .byte 0,0,0,0,0,0
         .byte 0,0,0,0,0,0
-        .byte 0,1,1,0,0,0,0, 0,1,1,0
+        .byte 0,1,1,0,0,0,0, 0,1,1,0, 0,0
 ; shortcut key -> param jump (read_navkeys). Letter is a FREE key (not piano)
 ; underlined in the label. These are BASE KBCODEs (modifier bits masked off):
 ; read_navkeys masks KBCODE to #$3F before matching, and uses the parallel
@@ -115,21 +117,26 @@ shortcut_kc
 ;             V   C   L   K   D   S   A   N   H   G   F          (plain)
         .byte $2E,$08,$00,$28,$3F,$0A,$2D,$3A,$39,$2A,$0D,$23
 ;             ^W  ^O  ^L  ^R  ^A  ^P  ^T  ^D  ^H  ^E  ^I  ^N    (shift, base codes)
+        .byte $15,$3D
+;             B   ^G   (BASS, SONG)
 ; 1 = this shortcut requires Shift (parallel to shortcut_kc / shortcut_param)
 shortcut_sh
         .byte 0,0,0,0,0,0,0,0,0,0,0
         .byte 1,1,1,1,1,1,1,1,1,1,1,1
+        .byte 0,1
 shortcut_param
         .byte 1,  3,  4,  6,  7,  8,  10, 12, 13, 14, 16
 ;             VOL CLK LFR ATK DEC SUS ARP DET HPF GLI LDS
         .byte 0,  2,  5,  9,  11, 15, 19, 20, 21, 17, 18, 22
 ;             WAV OCT LFD REL ARM PRE TMP DRM RHY LSH PEN SWG
+        .byte 24, 23
+;             BAS SNG
 ; effect params that render value 0 as "OFF": LFO DEPTH(5) ARPEGGIO(10) DETUNE(12)
 ;                                             HP FILTER(13) GLIDE(14) PITCH ENV(18) DRUM(20)
 p_zoff
         .byte 0,0,0,0,0,1
         .byte 0,0,0,0,1,0
-        .byte 1,1,1,0,0,0,1, 0,1,0,1
+        .byte 1,1,1,0,0,0,1, 0,1,0,1, 0,1
 
 ; knob geometry
 bitmask_tab

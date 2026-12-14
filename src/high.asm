@@ -219,7 +219,8 @@ na_15
 ; C=1 while the panel is still being cleared (RD_CHUNK lines a frame) or
 ; labelled (one label a frame); C=0 once done. Keeps a page change inside the
 ; frame budget so the sequencer / arp / envelopes never stall.
-RD_CHUNK = 20
+RD_CHUNK = 18                   ; 124 lines in 7 frames either way (20 or 18); 18 keeps the
+                                ; first frame of a page flip ~600 cycles clear of the budget
 ud_progress
         lda rd_clr
         cmp #124

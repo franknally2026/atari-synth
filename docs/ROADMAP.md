@@ -99,6 +99,15 @@ has room after C1's tidy-up) and the `SYN2` disk format.
 * **Sync:** an ARP RATE that counts sequencer ticks instead of frames, so arps
   lock to the pattern exactly as RHYTHM already does.
 
+### A9. MIDI song player — **DONE** (`SONG` / `BASS`, `docs/MIDI_PLAYER.md`)
+
+A lead part on the voice engine (every knob shapes it live), a fixed-sound bass
+on its own channel, the drum lane along with it; songs on disk in a menu
+(`D:*.SNG`); `tools/midi2song.py` converts MIDI files with a tuning / clash
+check and envelope-aware articulation; songs default to 16-BIT. Next: the
+mixed clock mode (B4) so songs get drums in tune, a second lead voice for
+chords, the bass on the VU meters, more demo songs on the ATR (C8).
+
 ---
 
 ## B. Sound
@@ -235,6 +244,16 @@ chip model, not only in the offline simulation.
 ### C7. Release packaging — **S**
 A bootable `.atr` (DOS + `SYNTH.XEX` + a `SYNTH.PRE` with extra sounds), a version
 string on the title row, a `CHANGELOG.md`, and tagged releases.
+
+### C8. Ship a bootable ATR — **DONE** (user idea, 2026-12-14)
+
+`synth.atr` boots straight into the synth: **Altirra DOS** (permissive
+licence, assembled from the Altirra source; MyDOS was dropped because no
+licence statement for 4.5x could be found, Atari DOS 2.5 isn't licensed for
+redistribution) with the synth as `AUTORUN.SYS`, the eight demo songs and a
+licence file. `tools/mkatr.py` writes the image (pure Python, the layout of
+Altirra's `mkfsdos2`); `./build.sh atr` builds it. Next: a `SYNTH.PRE` with
+nicer factory patches on the disk.
 
 ---
 

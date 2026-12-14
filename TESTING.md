@@ -15,8 +15,8 @@ There are four verification layers (plus a CI workflow that runs layers 1 and
 |---|---|---|---|---|
 | 1. Memory-map sanity | `tools/memcheck.py` | every build (wired into `build.sh`) | no | the binary can't corrupt itself at runtime |
 | 2. Behavioural harness (legacy, unmaintained) | `tools/verify_synth.py` | historical only | yes (headless) | 103 register/RAM/UI checks across 26 sections |
-| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 195 scenarios: real PCM sound analysis + frame-by-frame trajectories |
-| 4. Offline simulation | `tools/offline/check.py` | after every build (`./build.sh check`, ~10 s) | **no** | 81 checks of the shipping `synth.xex` on a built-in 6502 interpreter: order of POKEY writes inside a frame, true boot state, one check per recent feature (incl. the paddle knob), input fuzz with per-frame invariants |
+| 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 206 scenarios: real PCM sound analysis + frame-by-frame trajectories |
+| 4. Offline simulation | `tools/offline/check.py` | after every build (`./build.sh check`, ~10 s) | **no** | 95 checks of the shipping `synth.xex` on a built-in 6502 interpreter: order of POKEY writes inside a frame, true boot state, one check per recent feature (incl. the paddle knob), input fuzz with per-frame invariants |
 
 Plus one utility:
 
@@ -266,7 +266,7 @@ A scenario that raises is recorded as a failure, not a crash of the run.
 
 ### Scenario catalogue (what is actually tested)
 
-Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — 195
+Registered in `scenarios/__init__.py` as `(callable, needs_audio)` — 206
 scenarios, several hundred individual checks. Param/page coverage tracks the
 current 3-page layout (Page 1 Voice = params 0–11, Page 2 FX/Patch = 12–18,
 Page 3 Sequencer = 19–21) and the GLIDE/RHYTHM/ARPEGGIO names. By module:
@@ -526,7 +526,7 @@ It exists because the emulator bridge shows POKEY's registers only at a frame
 boundary. Two routines writing the same register inside one frame (the voice
 loop and the drum, the voice loop and the filter clock) are invisible there;
 the simulation logs every write with a cycle stamp. `./build.sh check` runs it
-right after the build. It makes 81 checks:
+right after the build. It makes 95 checks:
 * boot state and step entry from boot;
 * HP FILTER / DRUM switched on under a sounding note;
 * a 96-combination survey: no audio register takes two values in one frame, no
@@ -541,6 +541,12 @@ right after the build. It makes 81 checks:
   leaves the value alone, full right = maximum, full left = 0, each parameter's
   range respected); the `<` / `>` octave keys; the `SYN1` → 21-param spread; the
   envelope picture; the NOTE field; the focus bar waiting for its label;
+* the **song player**: a song's patch and groove, lead and bass notes in score
+  order with onsets on the score's ticks (within a frame), the bass channel's
+  divider and level, all 24 clock / DRUM / HP FILTER / BASS combinations with
+  the bass channel as designed and one writer per register, OCTAVE moving the
+  lead, the note lane silent under a song, the count-in, and a damaged song
+  with no waits (32 events a tick at most);
 * an input fuzz (keys, Shift shortcuts, arrows, console, joystick) with
   invariants every frame: ranges, timers never 0, AUDCTL and filter clocks
   exact, a held key audible on a channel it owns, silence after release, a level
@@ -568,6 +574,15 @@ path — every combo must stay audible and non-collapsing; specific stacks
 (arp+vibrato+detune; 16-bit+LFO+detune in tune; effects on a real chord keep
 ≥2 of its 3 tones); and the timeline no-collapse guard over stacked effects,
 which runs even without audio support.
+
+**Run one emulator at a time.** A full run takes about 45 minutes. Twice
+(2026-12-14) the suite stopped answering at the same scenario while other
+emulator instances were running on the machine (video recording, screenshot
+runs); the same build in the same order passed when it ran alone. The emulated
+machine is deterministic, so a fault in the synth would repeat every time:
+this is the emulator / bridge under host load. If a run stalls, check for
+other `AltirraSDL --bridge` processes, and stop leftovers with `kill -9` (the
+headless emulator ignores SIGTERM).
 
 ### Continuous integration
 

@@ -118,8 +118,18 @@ def main():
     pmg = equ.get("PMG")
     if pmg is not None:                 # single-line PM: missiles +$300, players +$400..$7FF
         runtime.append(("PM graphics (hi_init clears)", pmg + 0x300, pmg + 0x7FF))
+    sram = equ.get("song_fname")
+    if sram is not None:                # song menu + the disk song buffer, written at runtime
+        runtime.append(("song menu + song_buf (disk song)", sram, 0x9BFF))
 
     errors = []
+
+    # 0. nothing may load at $9C00 or above: the OS screen memory (BASIC on) and
+    #    the BASIC ROM ($A000) live there when the synth is loaded from DOS
+    for s0, s1 in segs:
+        if s1 >= 0x9C00 and s0 != 0x02E0:
+            errors.append(f"loaded data ${s0:04X}-${s1:04X} reaches $9C00+ "
+                          f"(OS screen memory / BASIC ROM)")
 
     # 1. no loaded segment may sit inside a runtime-write region
     for s0, s1 in segs:

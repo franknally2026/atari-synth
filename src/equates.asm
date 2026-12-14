@@ -301,16 +301,40 @@ kl_prev     = V2+$5B    ; piano key the key light is on ($FF = none)
 ntsc        = V2+$5F    ; 1 = NTSC machine (60 Hz, 1.7898 MHz): see ntsc_init
 ntsc_cnt    = V2+$60    ; NTSC: frames until the next one whose time step is skipped
 disk_ver    = V2+$61    ; disk_load: version digit of the file being read ('1'..'3')
+; ----- song player (src/song.asm) -----
+song_sel    = V2+$62    ; SONG param: 0 off, 1..2 built-in, 3 disk
+bass_vol    = V2+$63    ; BASS param: bass level (0 = off)
+song_prevplay = V2+$64  ; 1 while the song runs (edge: restart from the top)
+song_wait   = V2+$65    ; ticks until the next event
+song_q      = V2+$66    ; tempo phase quarter (top 2 bits of tempo_hi) last frame
+song_n      = V2+$67    ; ticks left to process this frame
+bass_ch     = V2+$68    ; voice / channel the bass owns ($FF none)
+bass_note   = V2+$69
+bass_lvl    = V2+$6A
+bass_gate   = V2+$6B    ; 1 = bass note held
+bass_cnt    = V2+$6C    ; frames to the next decay step
+song_prevsel = V2+$6D   ; SONG value last applied
+song_fp     = V2+$6E    ; fire button last frame (SONG disk load)
+song_base_lo = V2+$6F   ; start of the selected song's stream (hi 0 = no song)
+song_base_hi = V2+$70
+song_ld     = V2+$71    ; menu entry whose song is in song_buf (0 = none)
+song_cnt    = V2+$73    ; songs in the menu (directory)
+song_dirok  = V2+$74    ; 1 = the directory has been read (or tried)
+song_idle   = V2+$75    ; frames the SONG knob must still rest before a load
+song_new    = V2+$76    ; 1 = a song has just been read into song_buf
+song_ev     = V2+$72    ; events left in this tick (runaway guard)
 help_on     = V2+$5C    ; 1 = the help page is shown (HELP or ?; any key leaves)
 help_ln     = V2+$5D    ; help page: next text line to draw
 help_ch     = V2+$5E    ;   ... and the next character in it
 prev_sx     = V2+$58    ; transpose badge as drawn (mode<<7 | amount; $FF = redraw)
 
-NPARAM = 23             ; 0-11 VOICE screen, 12-18 FX/PATCH, 19-22 SEQUENCER
+NPARAM = 25             ; 0-11 VOICE screen, 12-18 FX/PATCH, 19-24 SEQUENCER
 NSAVE  = 21             ; saved params per preset = params 0..21 except PRESET (skipped by
                         ; index). SWING (22) belongs to the pattern, not the patch.
 LFODEST_IDX = 16        ; LFO DEST param's index
 PRESET_IDX = 15         ; PRESET param's index in the new layout
+SONG_IDX = 23           ; SONG / BASS: the song player (src/song.asm)
+BASS_IDX = 24
 PG2BASE = 19            ; first param index on page 2 (the third page)
 PER_PAGE = 12
 K_KNOB = 0              ; 0..15 value -> knob + 2-digit number
@@ -330,7 +354,7 @@ REPFAST  = 4
 DECAYRATE = 4
 NUMKEYS  = 17
 OCT8MAX  = 2            ; highest OCTAVE (centre +0) in the 8-bit clock modes
-NSHORT   = 23           ; 11 plain + 12 Shift = all 23 params
+NSHORT   = 25           ; 12 plain + 13 Shift = all 25 params
 
 ; --- DEMO: shortcut-letter highlight style (0 = inverse video, 1 = underline)
 HL_STYLE = 1

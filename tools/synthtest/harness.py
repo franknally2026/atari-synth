@@ -96,7 +96,7 @@ _VAR_SYMS = {
     "seq_notes": "seq_notes", "seq_play": "seq_play", "seq_rec": "seq_rec",
     "seq_pos": "seq_pos", "seq_wpos": "seq_wpos", "seq_prevn": "seq_prevn", "seq_len": "seq_len",
     "seq_drum": "seq_drum", "lfo_dest": "lfo_dest", "lfo_shape": "lfo_shape", "pitch_env": "pitch_env",
-    "swing": "swing",
+    "swing": "swing", "song_sel": "song_sel", "bass_vol": "bass_vol",
 }
 
 
@@ -116,12 +116,12 @@ class _Vars:
 VARS = _Vars()
 
 # Panel parameter index -> work-variable name (index order == visual order):
-# screen 1 VOICE 0-11, screen 2 FX/PATCH 12-18, screen 3 SEQUENCER 19-22 (+ grid).
+# screen 1 VOICE 0-11, screen 2 FX/PATCH 12-18, screen 3 SEQUENCER 19-24 (+ grid).
 # Presets store params 0..NSAVE except PRESET; SWING (22) belongs to the pattern.
 PARAM_VARS = ["wave", "volume", "octave", "clock15", "lfor", "lfod",
               "atk", "dec", "sus", "rel", "arp", "arp_mode",
               "detune", "hpf_cut", "porta_rate", "preset", "lfo_dest", "lfo_shape", "pitch_env",
-              "tempo", "drum_dec", "drum_beat", "swing"]
+              "tempo", "drum_dec", "drum_beat", "swing", "song_sel", "bass_vol"]
 
 
 def P(name):
@@ -163,7 +163,8 @@ def _build_test_xex(force=False):
 class Synth:
     """A booted synth.xex under headless AltirraSDL, with helpers."""
 
-    def __init__(self, audio=True):
+    def __init__(self, audio=True, disk=None):
+        self.disk = disk          # a host folder to mount as D: (read-only), or None
         self.proc = None
         self.token = None
         self.a = None
@@ -175,6 +176,8 @@ class Synth:
     # -- lifecycle ----------------------------------------------------------
     def __enter__(self):
         self.launch()
+        if self.disk:
+            self.a.device_set("hostfs", readonly=True, fakedisk=True, path1=os.path.abspath(self.disk))
         self.boot()
         return self
 

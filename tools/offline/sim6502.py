@@ -344,15 +344,76 @@ class Machine:
         if not display:            # stub the display for speed (engine state is independent)
             for nm in ("update_display", "draw_static_gfx", "clear_fb"):
                 c.mem[self.L[nm]] = 0x60
+        self.disk = None             # {"NAME.EXT": bytes} = a fake D: (None = no drive)
+        self._iocb, self.cio_log = {}, []
         self.wv = self.L["wait_vbl"]
         c.pc = run
         c.sp = 0xFF
         self._run_to_wait()        # init, up to the first wait_vbl
 
+    # ---- a fake D: device: CIO answered from self.disk = {"NAME.EXT": bytes} ----
+    def _cio(self):
+        c, m = self.cpu, self.cpu.mem
+        x = c.x
+        cmd = m[0x342 + x]
+        buf = m[0x344 + x] | (m[0x345 + x] << 8)
+        ln = m[0x348 + x] | (m[0x349 + x] << 8)
+        st = self._iocb.setdefault(x, {})
+        y = 1
+        if cmd == 3:                                   # OPEN
+            name = bytearray()
+            while m[buf + len(name)] != 0x9B and len(name) < 40:
+                name.append(m[buf + len(name)])
+            name = name.decode("latin-1").split(":", 1)[-1].upper()
+            if self.disk is None:
+                y = 130                                # no such device
+            elif m[0x34A + x] == 6:                    # directory
+                import fnmatch
+                lines = []
+                for fn in sorted(self.disk):
+                    if fnmatch.fnmatch(fn, name or "*.*"):
+                        b, _, e = fn.partition(".")
+                        lines.append(f"  {b:<8}{e:<3} {len(self.disk[fn]) // 125 + 1:03d}")
+                lines.append("123 FREE SECTORS")
+                st.update(kind="dir", lines=lines, pos=0)
+            elif name in self.disk:
+                st.update(kind="file", data=self.disk[name], pos=0)
+            else:
+                y = 170                                # file not found
+        elif cmd == 5 and st.get("kind") == "dir":     # GET RECORD
+            if st["pos"] < len(st["lines"]):
+                b = st["lines"][st["pos"]].encode("latin-1")[:max(0, ln - 1)] + b"\x9b"
+                st["pos"] += 1
+                for i, v in enumerate(b):
+                    m[buf + i] = v
+                m[0x348 + x], m[0x349 + x] = len(b) & 0xFF, len(b) >> 8
+            else:
+                y = 136                                # EOF
+        elif cmd == 7 and st.get("kind") == "file":    # GET BYTES
+            d = st["data"][st["pos"]:st["pos"] + ln]
+            st["pos"] += len(d)
+            for i, v in enumerate(d):
+                m[buf + i] = v
+            m[0x348 + x], m[0x349 + x] = len(d) & 0xFF, len(d) >> 8
+            if len(d) < ln:
+                y = 136
+        elif cmd == 12:                                # CLOSE
+            self._iocb.pop(x, None)
+        else:
+            y = 132 if self.disk is not None else 130  # invalid command / no device
+        self.cio_log.append((cmd, y))
+        c.y = y
+        c.n, c.z = y >> 7, int(y == 0)
+        lo = c.pop()                                   # RTS
+        c.pc = ((lo | (c.pop() << 8)) + 1) & 0xFFFF
+
     def _run_to_wait(self, limit=3_000_000):
         c = self.cpu
         n = 0
         while c.pc != self.wv:
+            if c.pc == 0xE456:
+                self._cio()
+                continue
             c.step()
             n += 1
             if n > limit:

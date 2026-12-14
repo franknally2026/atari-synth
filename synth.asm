@@ -234,6 +234,7 @@ lp_same
         jsr update_input
         jsr paddle_tick         ; paddle 0 = a knob for the selected param
         jsr preset_tick         ; PRESET knob -> load; fire on PRESET -> save
+        jsr song_sel_tick       ; SONG knob -> select; fire on SONG -> disk song
         jsr saved_flash_tick    ; tick the "SAVED" flash on the PRESET cell
         jsr mode_sync           ; AGAIN: update_input / preset_tick may have just
                                 ; changed CLOCK/DRUM/HPF/DETUNE. Everything below
@@ -249,9 +250,11 @@ lp_same
         jsr tempo_tick          ; tempo clock (tk) for the sequencer and RHYTHM
         jsr arp_tick
         jsr seq_tick
+        jsr song_tick           ; MIDI song: lead + bass events on the tempo clock
         jsr drum_beat_tick      ; DRUMBEAT -> auto drum-machine pulse (tempo-synced)
         jsr update_sound
         jsr drum_tick           ; drum overrides channel 4 while a hit rings
+        jsr bass_tick           ; song bass: the one writer of its channel
 lp_draw
         jsr update_display
         jmp loop
@@ -298,6 +301,7 @@ ms_nodrum
         beq ms_alim
         ldx #1                  ; HPF + DRUM -> only ch1 is filtered & free
 ms_alim
+        jsr bass_sync           ; a song's bass takes a channel (X = alim)
         stx alim
         ldy #0                  ; DETUNE -> unison pairs (needs >= 2 voices)
         lda detune
@@ -341,5 +345,6 @@ ms_same
         icl 'src/dlist_data.asm'
         icl 'src/high.asm'
         icl 'src/features.asm'
+        icl 'src/song.asm'
 
         run main

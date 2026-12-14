@@ -252,7 +252,9 @@ pfb_to0
 nav_save_preset
         lda cur_param
         cmp #PRESET_IDX         ; PRESET param index
-        bne nsp_done
+        beq nsp_pre
+        jmp song_return         ; Return on SONG -> load the disk song
+nsp_pre
         jsr preset_save
         lda preset_slot
         sta prev_preset
@@ -416,8 +418,11 @@ tn_alloc
 tn_start
         lda tmpA
         sta voice_note,x
-        lda #0
-        sta voice_level,x
+        lda voice_phase,x       ; a voice still sounding (releasing) keeps its
+        bne tn_keep             ; level and the attack rises from there: no drop
+        lda #0                  ; to 0, which clicked when a fast line re-used a
+        sta voice_level,x       ; voice before its release had died away
+tn_keep
         lda #PH_ATTACK
         sta voice_phase,x
         lda #1                  ; first envelope step next frame (ATTACK 0 = instant)
@@ -732,6 +737,10 @@ us_sustain
         lda sus_clamp
         sta voice_level,x
 us_output
+        cpx bass_ch             ; the song's bass owns this channel (bass_tick
+        bne us_notbass          ; writes it) -> leave it alone
+        jmp us_next
+us_notbass
         lda clock15
         cmp #2
         bne us_out8
@@ -983,6 +992,9 @@ us_loopdone
         ora #$04                ; AUDCTL bit2: high-pass ch1 via ch3
         ldy drum_dec            ; DRUM off -> ch4 is free: also high-pass ch2 via
         bne us_hp1              ; ch4 (bit1), so voices 0 AND 1 are both filtered
+        ldy bass_ch             ; (unless a song's bass has taken ch4)
+        cpy #3
+        beq us_hp1
         ora #$02                ; (the allocator limits notes to them: alim)
 us_hp1
         sta AUDCTL
@@ -992,6 +1004,9 @@ us_hp1
         sty AUDC1+4             ; channel 3 control
         ldy drum_dec
         bne us_hp_done
+        ldy bass_ch
+        cpy #3
+        beq us_hp_done
         sta AUDF1+6             ; channel 4 = the same cutoff clock for ch2
         lda #$A0
         sta AUDC1+6
