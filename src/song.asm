@@ -31,6 +31,18 @@ si_off
         sta song_fname
         lda #':'
         sta song_fname+1
+        lda PALREG              ; NTSC: the A0..B1 dividers for its clock
+        and #$0E
+        beq si_pal
+        ldx #14
+si_ntsc
+        lda chrom16xn_lo,x
+        sta chrom16x_lo,x
+        lda chrom16xn_hi,x
+        sta chrom16x_hi,x
+        dex
+        bpl si_ntsc
+si_pal
         rts
 
 ; ----------------------------------------------------------------------------
@@ -260,8 +272,8 @@ se_loop
         dec song_ev
         beq se_guard
         jsr song_next
-        cmp #$41
-        bcc se_lead
+        cmp #$50
+        bcc se_lead             ; $00-$40 C2..E7, $41-$4F A0..B1 (16-BIT range)
         cmp #$80
         bcc se_loop             ; reserved
         cmp #$C1
@@ -271,6 +283,8 @@ se_loop
         beq se_boff
         cmp #$C3
         beq se_tempo
+        cmp #$D3
+        bcc se_blow             ; $C4-$D2: bass A0..B1
         cmp #$E0
         bcc se_loop             ; reserved
         cmp #$FE
@@ -309,9 +323,14 @@ se_boff
         lda #0
         sta bass_gate
         jmp se_loop
+se_blow
+        sec
+        sbc #$C4-65             ; A0..B1 -> notes 65..79 (note16 / note_audf8)
+        bcs se_bset
 se_bass
         sec
         sbc #$80
+se_bset
         sta bass_note
         lda bass_vol
         sta bass_lvl
@@ -327,9 +346,16 @@ se_lead                         ; A = note index 0..64
 ; lead note A on the sequencer's gate, moved by OCTAVE (relative to +0) and
 ; folded back into 0..64 by octaves
 lead_on
-        ldy octave
+        cmp #$41                ; -> a linear pitch L: A0 = 0 .. E7 = 79
+        bcc lo_norm
+        sbc #$41                ; $41-$4F: A0..B1 = 0..14
+        bcs lo_lin
+lo_norm
+        adc #15                 ; $00-$40: C2..E7 = 15..79
+lo_lin
+        ldy octave              ; + OCTAVE (relative to +0, folded into A0..E7)
         clc
-        adc octave_base,y       ; 0..112
+        adc octave_base,y       ; 0..127
 lo_lo
         cmp #24
         bcs lo_hi
@@ -339,16 +365,56 @@ lo_hi
         sec
         sbc #24
 lo_hi2
-        cmp #65
+        cmp #80
         bcc lo_ok
         sbc #12
         bcs lo_hi2
-lo_ok
+lo_ok                           ; back to a voice note: C2..E7 = 0..64, A0..B1 = 65..79
+        ldy #0
+        cmp #15
+        bcs lo_n
+        adc #65                 ; (C=0) a low note: trigger_note lets it through
+        iny                     ; while song_low is set
+        bne lo_t
+lo_n
+        sbc #15
+lo_t
+        sty song_low
         ldy #0                  ; a song note is never attenuated
         sty seq_att
         jsr trig_seq            ; (avoids the live key's voice)
         stx seq_voice
+        lda #0
+        sta song_low
         rts
+
+; 16-bit divider of note Y -> nlo/nhi: 0..64 = C2..E7 (chrom16), 65..79 =
+; A0..B1 (chrom16x, a song's low notes). Preserves X.
+note16
+        cpy #65
+        bcs n16_low
+        lda chrom16_lo,y
+        sta nlo
+        lda chrom16_hi,y
+        sta nhi
+        rts
+n16_low
+        lda chrom16x_lo-65,y
+        sta nlo
+        lda chrom16x_hi-65,y
+        sta nhi
+        rts
+
+; A0..B1 dividers, n = round(clock / (2 f) - 7) like chrom16 (PAL 1773447 Hz);
+; song_init swaps in the NTSC set (1789772.5 Hz) on an NTSC machine
+chrom16x_lo
+        .byte $ED,$DC,$30,$E3,$F1,$55,$09,$0A,$52,$DE,$AA,$B2,$F3,$6A,$14
+chrom16x_hi
+        .byte $7D,$76,$70,$69,$63,$5E,$59,$54,$4F,$4A,$46,$42,$3E,$3B,$38
+chrom16xn_lo
+        .byte $16,$F4,$38,$DD,$DD,$33,$DB,$D0,$0D,$8E,$50,$4F,$88,$F6,$99
+chrom16xn_hi
+        .byte $7F,$77,$71,$6A,$64,$5F,$59,$54,$50,$4B,$47,$43,$3F,$3B,$38
 
 ; ----------------------------------------------------------------------------
 ;  Bass channel. Called from mode_sync with X = the allocator limit (alim)
@@ -427,9 +493,10 @@ bt_done
         rts
 bt_16
         ldy bass_note
-        lda chrom16_lo,y
+        jsr note16
+        lda nlo
         sta AUDF1+4
-        lda chrom16_hi,y
+        lda nhi
         sta AUDF1+6
         lda #0
         sta AUDC1+4

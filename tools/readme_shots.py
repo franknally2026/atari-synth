@@ -175,9 +175,9 @@ def pick_song(s, name):
 
 
 def scene_song(s):
-    """The song player: the SONG menu on the Sequencer page, KING playing."""
+    """The song player: the SONG menu on the Sequencer page, SPRING playing."""
     quiet(s)
-    pick_song(s, "KING")
+    pick_song(s, "SPRING")
     s.consol(start=True); s.frame(3); s.consol(); s.frame(150)
     save(s, "08_song_player")
     s.consol(start=True); s.frame(3); s.consol(); s.frame(10)

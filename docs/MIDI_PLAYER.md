@@ -43,7 +43,9 @@ the pattern's steps, not the song.
 | Byte | Meaning |
 |---|---|
 | `$00`–`$40` | lead note on, absolute note index 0–64 (replaces the previous lead note) |
+| `$41`–`$4F` | lead note on, A0–B1 (16-BIT range only; the engine's notes 65–79) |
 | `$80`–`$C0` | bass note on, index 0–64 |
+| `$C4`–`$D2` | bass note on, A0–B1 |
 | `$C1` | lead off |
 | `$C2` | bass off |
 | `$C3 n` | set `TEMPO` to position n (0–15) — accelerandos |
@@ -53,7 +55,13 @@ the pattern's steps, not the song.
 | others | reserved, skipped |
 
 Note index = MIDI note − 36 in the 15 KHZ and 16-BIT clocks (index 24 = C4),
-the same numbering the keyboard uses (`octave_base[OCTAVE] + key`).
+the same numbering the keyboard uses (`octave_base[OCTAVE] + key`). In 16-BIT
+a song can also play **A0–B1** (MIDI 21–35): `chrom16x` (15 dividers, PAL and
+NTSC, same formula as `chrom16`) gives them as notes 65–79. Only a song can
+make those: `trigger_note` still clamps live notes and the arpeggiator to 64
+(it lets 65–79 through only while `lead_on` sets `song_low`); in the 8-bit
+modes `note_audf8` plays them two octaves up instead of reading past its
+table, and the NOTE field names them (`A 0` … `B 1`).
 
 A song = a 44-byte header + the stream:
 
@@ -134,10 +142,23 @@ pitch tables via `tools/synthtest/notes.py`):
 
 ## Demo songs
 
-Eight songs on `synth.atr` (built by `tools/build_songs.sh`; sources, credits
-and licences in `docs/songs/README.md`): Grieg's *Mountain King* (`KING`),
-Bach's *Toccata* opening (`TOCCATA`) and *Air* (`AIR`), Mozart's *Rondo alla
-Turca* (`TURCA`) and *Eine kleine Nachtmusik* exposition (`NACHT`), Chopin's
-*Nocturne* Op. 9 No. 2 (`NOCTURNE`), Vivaldi's *Spring* Allegro (`SPRING`) and
-*Winter* Largo (`WINTER`). All pass the clash detector in 16-BIT with a median
-error under 1 cent and none out of tune.
+Eight songs on `synth.atr` (built by `tools/build_songs.sh` with `--strict` and
+`--lead-octave -1`; sources, credits and licences in `docs/songs/README.md`):
+Grieg's *Mountain King* (`KING`), Bach's *Toccata* opening (`TOCCATA`) and *Air*
+(`AIR`), Mozart's *Rondo alla Turca* (`TURCA`) and *Eine kleine Nachtmusik*
+exposition (`NACHT`), Chopin's *Nocturne* Op. 9 No. 2 (`NOCTURNE`), Vivaldi's
+*Spring* Allegro (`SPRING`) and *Winter* Largo (`WINTER`).
+
+**Showcase rule.** A song goes on the disk only if it is faithful: in its
+written key (no `--transpose`), no note moved an octave to fit the range, the
+bass kept, every note within 5 cents. The melody plays an octave below the
+score: around 700–900 Hz POKEY's square wave is piercing, an octave lower it is
+warm. The Mountain King (theme from B1, bass to B0) and the Nocturne (bass to
+G♯1) need the A0–B1 extension.
+
+**Tuning.** `tools/tuning_report.py` writes `docs/songs/TUNING.md`: every
+distinct note of every song, its target (equal temperament, A4 = 440 Hz) and
+the synth's frequency on PAL and NTSC. All 6,053 notes: median 0.09 cents,
+99 % within 0.62, worst 1.19 — only the rounding of each divider to a whole
+number. The emulator's audio agrees (0.3–0.6 cents median on steady notes);
+the one thing not yet checked is the `divider + 7` period on a real Atari.

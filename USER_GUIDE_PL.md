@@ -454,11 +454,11 @@ to pliki na dysku (`.SNG`); dysk demo zawiera klasykę.
    kroków) i wybierz **SONG** w dolnym wierszu (`Shift+G` — chyba że zaznaczony
    jest PRESET: wtedy Shift+G wczytuje presety z dysku). Stacja zaszumi:
    syntezator czyta listę utworów.
-2. Kręć **SONG** w prawo, by przewijać nazwy — **KING** to *W grocie Króla
-   Gór* Griega. Zatrzymaj się na utworze i odczekaj sekundę: wczyta się
+2. Kręć **SONG** w prawo, by przewijać nazwy — **TURCA** to *Rondo alla
+   Turca* Mozarta. Zatrzymaj się na utworze i odczekaj sekundę: wczyta się
    (brzmienie zmieni się na brzmienie utworu). **Return** wczytuje od razu.
-3. Naciśnij **START**. Melodia gra z linią basu, a Król Gór stale
-   przyspiesza, jak w oryginale. Ponowne **START** ją zatrzymuje.
+3. Naciśnij **START**. Melodia gra z linią basu. Ponowne **START** ją
+   zatrzymuje.
 
 A teraz najlepsze — **melodia gra Twoim bieżącym brzmieniem**. W trakcie gry:
 
@@ -471,11 +471,14 @@ A teraz najlepsze — **melodia gra Twoim bieżącym brzmieniem**. W trakcie gry
 
 **BASS** (obok SONG, skrót `B`) ustawia głośność basu; **OFF** go wyłącza.
 
-Na dysku demo jest osiem utworów: **KING** (Grieg), **TOCCAT** (*Toccata
-d-moll* Bacha, brzmieniem organów), **AIR** (*Aria* Bacha), **TURCA** (*Rondo
-alla Turca* Mozarta), **NACHT** (*Eine kleine Nachtmusik* Mozarta), **NOCTUR**
-(*Nokturn* op. 9 nr 2 Chopina), **SPRING** i **WINTER** (Vivaldi). Każdy
-przynosi własne brzmienie — a potem możesz je dowolnie zmieniać.
+Na dysku demo jest osiem utworów: **AIR** (*Aria* Bacha), **KING** (*W
+grocie Króla Gór* Griega, przyspieszające jak w oryginale), **NACHT** (*Eine
+kleine Nachtmusik* Mozarta), **NOCTUR** (*Nokturn* op. 9 nr 2 Chopina),
+**SPRING** i **WINTER** (Vivaldi), **TOCCAT** (*Toccata d-moll* Bacha,
+brzmieniem organów) i **TURCA** (*Rondo alla Turca* Mozarta). Każdy gra w
+zapisanej tonacji i czysto (każda nuta w granicach około setnej części
+półtonu), z melodią oktawę niżej niż w nutach (na Atari brzmi to cieplej). Każdy przynosi własne brzmienie — a
+potem możesz je dowolnie zmieniać.
 
 Jeśli SONG pokazuje **NODISK**, syntezator nie znalazł stacji dysków (`D:`);
 **NONE** znaczy, że na dysku nie ma utworów. Zmieniłeś dysk? Ustaw SONG na

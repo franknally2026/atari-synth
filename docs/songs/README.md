@@ -23,16 +23,21 @@ under the same licence.
 
 The CC BY-SA files here — `chopin_op9_no2.mid`, `vivaldi_spring_mvt1.mid`,
 `vivaldi_winter_mvt2.mid` and the songs made from them, `NOCTURNE.SNG`,
-`SPRING.SNG`, `WINTER.SNG` — are the Mutopia editions above (the Vivaldi
+`SPRING.SNG` and `WINTER.SNG` — are the Mutopia editions above (the Vivaldi
 files are movements taken unchanged from each edition's MIDI archive),
 converted to the synth's song format with `tools/midi2song.py`; they remain
 under CC BY-SA 3.0.
 
 Arrangement notes: every song plays in 16-BIT (the only clock mode in tune
 across the range; see `docs/MIDI_PLAYER.md`), as a melody line (the highest
-note of its tracks) and a bass line (the lowest). The Mountain King is
-transposed up a semitone to C minor (its theme starts on B1, below the
-synth's lowest note) with an accelerando from 100 to 200 BPM; the Toccata is
-the opening 32 quarter notes with its three mordents written out (the MIDI
-file doesn't contain them); *Eine kleine Nachtmusik* is the exposition (the
-first 224 quarter notes).
+note of its tracks, played one octave below the score) and a bass line (the
+lowest note of its tracks, at written pitch). All are in their written keys
+and pass the converter's `--strict` check (nothing moved an octave, every note
+in tune). The Toccata is the opening 32 quarter notes with its three mordents
+written out (the MIDI file doesn't contain them); *Eine kleine Nachtmusik* is
+the exposition (the first 224 quarter notes).
+
+The Mountain King (theme from B1, bass down to B0) and the Nocturne (bass down
+to G♯1) use the song-only A0–B1 extension of the 16-BIT range; the Mountain
+King plays in its written key, B minor, with an accelerando from 100 to 200
+BPM. How far off every note of every song is: [`TUNING.md`](TUNING.md).

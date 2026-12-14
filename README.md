@@ -67,8 +67,8 @@ by softsynths like Surge XT: a tiny subset, running on real hardware.
 - **Many ways to drive it.** Joystick, arrow keys, one-letter shortcuts to any
   parameter, a **paddle as a real knob**, and a built-in **help page**.
 - **A MIDI song player.** Pick a song from a menu of the songs on your disk
-  (classics such as Grieg's *In the Hall of the Mountain King* and Bach's
-  *Toccata in D minor* come ready to play); any MIDI file can be converted on
+  (classics by Grieg, Bach, Mozart, Chopin and Vivaldi come ready to play,
+  each in its written key, every note within 1.2 cents of true pitch); any MIDI file can be converted on
   the PC, with a check that its notes stay in tune on POKEY. The melody plays
   through your current patch, so **you turn the knobs while the song plays**
   and hear the change at once; a separate bass part plays along.
@@ -177,10 +177,10 @@ Click one to open it on GitHub, or download it.
 | [**Four waveforms**](docs/media/04_waveforms.mp4) | The same phrase on SQUARE, GRIT, BUZZ and NOISE — POKEY's four timbres. | INIT, `CLOCK` 15 KHZ |
 | [**Unison detune**](docs/media/05_detune_16bit.mp4) | A held note dry, then with `DETUNE` 6 and 12: the two voices beat into a chorus. | `CLOCK` 16-BIT |
 | [**Sequencer beat**](docs/media/06_sequencer_beat.mp4) | A 16-step riff with kick / snare / hat and accents; then `SWING` 10, then transposed up a fourth and a fifth and back. | 120 BPM, `DRUM` 8 |
-| [**Song: In the Hall of the Mountain King**](docs/media/07_song_mountain_king.mp4) | The [song player](#midi-song-player) with Grieg's whole piece from the disk: melody + bass, speeding up from 100 to 200 BPM. | `SONG` KING, 16-BIT |
+| [**Song: In the Hall of the Mountain King**](docs/media/07_song_mountain_king.mp4) | The [song player](#midi-song-player) with Grieg's whole piece from the disk, in its written key: melody + bass (down to B0, 31 Hz), speeding up from 100 to 200 BPM. | `SONG` KING, 16-BIT |
 | [**Song: Toccata in D minor**](docs/media/08_song_toccata.mp4) | Bach's opening, mordents and all, on an organ patch. | `SONG` TOCCAT, 16-BIT |
-| [**Turning the knobs while it plays**](docs/media/09_song_experiment.mp4) | The Mountain King while the knobs move: BUZZ, vibrato, GRIT, a pitch envelope, a long release, the lead an octave down, the bass off and on, 200 BPM. | `SONG` KING |
-| [**More songs (medley)**](docs/media/10_song_medley.mp4) | About 15 s each of Bach's *Air*, Mozart's *Rondo alla Turca* and *Eine kleine Nachtmusik*, Chopin's *Nocturne* Op. 9 No. 2, and Vivaldi's *Spring* and *Winter*. | the demo disk, 16-BIT |
+| [**Turning the knobs while it plays**](docs/media/09_song_experiment.mp4) | Vivaldi's *Spring* while the knobs move: BUZZ, vibrato, GRIT, a pitch envelope, a long release, the melody up an octave, the bass off and on, 200 BPM. | `SONG` SPRING |
+| [**More songs (medley)**](docs/media/10_song_medley.mp4) | About 15 s each of Bach's *Air*, Mozart's *Rondo alla Turca* and *Eine kleine Nachtmusik*, Chopin's *Nocturne* Op. 9 No. 2, and Vivaldi's *Winter*. | the demo disk, 16-BIT |
 
 The videos are made by `python3 -m tools.readme_audio` (see
 [Files & development](#files--development)).
@@ -687,7 +687,7 @@ the next — re-arming keeps what you recorded). Drum hits need `DRUM` > 0 and a
 ### MIDI song player
 
 <p align="center">
-  <img src="docs/img/08_song_player.png" width="560" alt="The Sequencer page with the SONG menu and BASS: KING loaded and playing">
+  <img src="docs/img/08_song_player.png" width="560" alt="The Sequencer page with the SONG menu and BASS: SPRING loaded and playing">
 </p>
 
 The synth can play a song: a **lead** part through the normal voice engine,
@@ -728,7 +728,17 @@ Project, credits and licences in [`docs/songs/README.md`](docs/songs/README.md))
 | `SPRING` | Vivaldi, *Spring* — 1st movement (Allegro) |
 | `WINTER` | Vivaldi, *Winter* — 2nd movement (Largo) |
 
-They play in **16-BIT** (see below), as melody + bass.
+They play in **16-BIT** (see below), as melody + bass, with the melody one
+octave below the score (POKEY's square wave is piercing around 700–900 Hz and
+warm an octave lower). Every song on the disk is **faithful**: in its written
+key, no note moved an octave to fit the range, every note within 1.2 cents of
+true pitch — `tools/build_songs.sh` builds them with the converter's
+`--strict` check. Across the eight songs, 6,053 notes have a median error of
+0.09 cents (worst 1.19); every note of every song is listed in
+[`docs/songs/TUNING.md`](docs/songs/TUNING.md). For songs, the 16-BIT range
+reaches down to **A0** (27.5 Hz): POKEY's 16-bit dividers go far below the
+keyboard's C2, so a small song-only table adds A0–B1, which the Mountain
+King's bass and the Nocturne's left hand need.
 
 **Channels and tuning.** The bass takes a POKEY channel the way `DRUM` and
 `HP FILTER` do, so the lead has fewer voices: 1 pair in 16-BIT; 3 in the plain
@@ -737,8 +747,7 @@ They play in **16-BIT** (see below), as melody + bass.
 lead is one line (the top note of the MIDI parts it comes from), the bass the
 lowest note of its parts. Songs default to **16-BIT** because it is the only
 mode in tune across the whole range: the 8-bit dividers get coarse high up (in
-15 KHZ, more than half of the Mountain King's melody would be over 25 cents
-off). When one voice must play a fast line, a new note starts from the level
+15 KHZ, more than half of a typical melody's notes land over 25 cents off). When one voice must play a fast line, a new note starts from the level
 the previous one still has (no click), so lines join smoothly.
 
 **Your own songs.** `tools/midi2song.py` converts a MIDI file on the PC:
@@ -750,8 +759,10 @@ python3 tools/midi2song.py tune.mid --name MYTUNE --lead 1 --bass 2 --sng MYTUNE
 
 `--lead` / `--bass` choose the MIDI tracks (several, comma-separated);
 `--from` / `--to` cut an excerpt (in quarter notes); `--transpose`,
-`--tempo BPM`, `--ramp 100:180` (an accelerando) and `--patch` / `--groove`
-(the suggested sound and drum lane) are optional. The converter is also a
+`--tempo BPM`, `--ramp 100:180` (an accelerando), `--lead-octave -1` (the
+melody an octave down) and `--patch` / `--groove` (the suggested sound and
+drum lane) are optional; `--strict` refuses a song unless it is faithful
+(written key, nothing moved an octave, all in tune). The converter is also a
 **clash detector**: it reports, for each clock mode, how far the notes land
 from true pitch and where lead and bass are mistuned against each other; the
 lead must fit (or it refuses, with a hint), while the bass and drums are

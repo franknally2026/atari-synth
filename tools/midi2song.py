@@ -48,12 +48,43 @@ def fold(idx):
     return idx
 
 
+LOW_MIDI = 21                         # A0: 16-BIT songs also have A0..B1 (notes 65..79)
+
+
+def midi_range(mode):
+    """Lowest and highest MIDI note a song can play in a clock mode."""
+    lo = MIDI_OF_IDX0[mode]
+    return (LOW_MIDI if mode == pitch.MODE_16BIT else lo), lo + IDX_MAX
+
+
+def fold_midi(k, mode):
+    lo, hi = midi_range(mode)
+    while k < lo:
+        k += 12
+    while k > hi:
+        k -= 12
+    return k
+
+
+def idx_of(k, mode):
+    """The synth's note number for an in-range MIDI note: 0..64 from the mode's
+    base, or 65..79 for A0..B1 (16-BIT)."""
+    off = MIDI_OF_IDX0[mode]
+    return k - off if k >= off else 65 + (k - LOW_MIDI)
+
+
+def lead_byte(idx):
+    return idx if idx < 65 else 0x41 + idx - 65
+
+
+def bass_byte(idx):
+    return 0x80 + idx if idx < 65 else 0xC4 + idx - 65
+
+
 def note_err(k, mode):
     """(cents off, folded?) for MIDI note k played in a clock mode."""
-    idx = k - MIDI_OF_IDX0[mode]
-    f = fold(idx)
-    want = f + MIDI_OF_IDX0[mode]
-    return abs(pitch.cents(pitch.predicted_freq(f, mode), pitch.et_freq(want))), f != idx
+    f = fold_midi(k, mode)
+    return abs(pitch.cents(pitch.predicted_freq(idx_of(f, mode), mode), pitch.et_freq(f))), f != k
 
 
 def fit(lead_line, bass_line, mode):
@@ -74,9 +105,9 @@ def fit(lead_line, bass_line, mode):
         while bi < len(bass_line) and bass_line[bi][0] <= t:
             cur_b = bass_line[bi][1]; bi += 1
         if k is not None and cur_b is not None:
-            idl, idb = fold(k - MIDI_OF_IDX0[mode]), fold(cur_b - MIDI_OF_IDX0[mode])
-            cl = pitch.cents(pitch.predicted_freq(idl, mode), pitch.et_freq(idl + MIDI_OF_IDX0[mode]))
-            cb = pitch.cents(pitch.predicted_freq(idb, mode), pitch.et_freq(idb + MIDI_OF_IDX0[mode]))
+            kl, kb = fold_midi(k, mode), fold_midi(cur_b, mode)
+            cl = pitch.cents(pitch.predicted_freq(idx_of(kl, mode), mode), pitch.et_freq(kl))
+            cb = pitch.cents(pitch.predicted_freq(idx_of(kb, mode), mode), pitch.et_freq(kb))
             clashes += abs(cl - cb) > CLASH
     return {"lead": stats(lead_line), "bass": stats(bass_line), "clashes": clashes}
 
@@ -243,7 +274,7 @@ def convert(a):
                 res.append((st, en, k + a.transpose))
         return res
 
-    lead = part(a.lead)
+    lead = [(s, e, k + 12 * a.lead_octave) for s, e, k in part(a.lead)]
     bass = part(a.bass) if a.bass else []
     if t1 is not None:
         end = round((t1 - t0) * TICKS_PER_Q / ppq)
@@ -274,6 +305,24 @@ def convert(a):
         if len(patch) != 21:
             sys.exit("--patch needs 21 values")
     mode, keep_bass, keep_drums, report = choose(lead_line, bass_line, any(groove) or patch[19] > 0, a.clock)
+    if a.strict:
+        # a showcase song must be faithful: in the written key (only the melody's
+        # --lead-octave allowed), no note moved an octave to fit, every note in tune
+        f = fit(lead_line, bass_line, mode)
+        why = []
+        if a.transpose:
+            why.append(f"--transpose {a.transpose} (not the written key)")
+        for part_name, st in (("melody", f["lead"]), ("bass", f["bass"])):
+            if st and st["folded"] > 0:
+                why.append(f"{100 * st['folded']:.1f}% of the {part_name} notes are out of the synth's range "
+                           f"(they would have to move an octave)")
+            if st and st["worst"] > 5:
+                why.append(f"{part_name} worst note {st['worst']:.1f} cents off")
+        if bass_line and not keep_bass:
+            why.append("the bass would be dropped")
+        if why:
+            print("\n".join(report), file=sys.stderr)
+            sys.exit(f"midi2song --strict: {a.name} is not faithful: " + "; ".join(why))
     if not keep_bass:
         bass_line = []
     if not keep_drums:
@@ -311,9 +360,9 @@ def convert(a):
     for t, idx in tempos:
         ev.append((t, 0, [0xC3, idx]))
     for t, k in lead_line:
-        ev.append((t, 1, [0xC1] if k is None else [fold(k - off)]))
+        ev.append((t, 1, [0xC1] if k is None else [lead_byte(idx_of(fold_midi(k, mode), mode))]))
     for t, k in bass_line:
-        ev.append((t, 1, [0xC2] if k is None else [0x80 + fold(k - off)]))
+        ev.append((t, 1, [0xC2] if k is None else [bass_byte(idx_of(fold_midi(k, mode), mode))]))
     ev.append((end, 2, [0xC1, 0xC2]))
     ev.sort(key=lambda e: (e[0], e[1]))
 
@@ -337,8 +386,8 @@ def convert(a):
     name = a.name.upper()[:6].ljust(6)
     header = list(name.encode("ascii")) + patch + [0] + groove
     assert len(header) == HEADER_LEN
-    nl = sum(1 for e in ev if e[2][0] <= 0x40)
-    nb = sum(1 for e in ev if 0x80 <= e[2][0] <= 0xC0)
+    nl = sum(1 for e in ev if e[2][0] <= 0x4F)
+    nb = sum(1 for e in ev if 0x80 <= e[2][0] <= 0xC0 or 0xC4 <= e[2][0] <= 0xD2)
     print(f"{a.name}: {nl} lead / {nb} bass notes, {end / TICKS_PER_Q:.0f} quarters, "
           f"{len(header) + len(out)} bytes", file=sys.stderr)
     print("\n".join(report), file=sys.stderr)
@@ -362,6 +411,10 @@ def main(argv=None):
                    help="clock mode (default 16bit: lead and bass in tune everywhere); "
                         "'auto' picks an 8-bit clock when the lead stays in tune there")
     p.add_argument("--tempo", type=float, help="play at this BPM (overrides the MIDI tempo)")
+    p.add_argument("--lead-octave", type=int, default=0,
+                   help="move the melody (lead) by whole octaves, e.g. -1 (the bass stays)")
+    p.add_argument("--strict", action="store_true",
+                   help="refuse unless faithful: written key, no note moved an octave, all in tune")
     p.add_argument("--bass-level", type=int, default=10, help="BASS level the release is planned for (frames)")
     p.add_argument("--min-ring", type=float, default=0.5,
                    help="never shorten a note below this fraction of its written length (default 0.5)")

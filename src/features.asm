@@ -1166,6 +1166,13 @@ dn_blank
         inc bc_col
         jmp blit_char
 dn_play
+        ldy #2                  ; index 0 is C2 ...
+        cmp #65
+        bcc dn_p0
+        sbc #56                 ; ... a song's A0..B1 (65..79) -> 9..23 from C0
+        ldy #0
+dn_p0
+        sty dn_ob
         ldx #0
 dn_div
         cmp #12
@@ -1181,7 +1188,7 @@ dn_div_done
         sta tmpA
         txa
         clc
-        adc #2                  ; the table is labelled from C2 (15 KHZ / 16-BIT)
+        adc dn_ob               ; the table is labelled from C2 (15 KHZ / 16-BIT)
         ldy clock15
         bne dn_oct_done
         clc

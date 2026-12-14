@@ -206,6 +206,9 @@ cell_mask
 
 ; 8-bit target AUDF for note Y in the current clock (preserves X/Y)
 note_audf8
+        cpy #65
+        bcs na_low
+na_go
         lda clock15
         cmp #1
         beq na_15
@@ -213,6 +216,14 @@ note_audf8
         rts
 na_15
         lda chrom15,y
+        rts
+na_low                          ; a song's A0..B1 (16-BIT only) in an 8-bit
+        sty na_t                ; mode: two octaves up (65..79 -> A2..B3)
+        tya                     ; instead of reading past the table
+        sbc #56                 ; (C=1)
+        tay
+        jsr na_go
+        ldy na_t
         rts
 
 ; ---- progressive page redraw (called by update_display every frame) ---------

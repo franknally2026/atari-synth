@@ -392,8 +392,10 @@ tv_keydown
 ; In UNISON (DETUNE>0) the note sounds on a voice pair (X, X^1); update_sound
 ; gates the partner along with X.
 trigger_note
-        cmp #65                 ; clamp to chromatic table (0..64)
-        bcc tn_ok
+        cmp #65                 ; clamp to chromatic table (0..64) -- except a
+        bcc tn_ok               ; song's A0..B1 note (65..79, lead_on sets
+        ldy song_low            ; song_low; live keys and the arp never can)
+        bne tn_ok
         lda #64
 tn_ok
         sta tmpA
@@ -900,11 +902,8 @@ us_out16
         sta AUDC1+2,y
         jmp us_next
 us_emit16
-        ldy voice_note,x        ; N = chrom16[note]
-        lda chrom16_lo,y
-        sta nlo
-        lda chrom16_hi,y
-        sta nhi
+        ldy voice_note,x        ; N = the 16-bit divider of the note
+        jsr note16              ; (chrom16, or chrom16x for a song's A0..B1)
         ; 16-bit notes use a big AUDF (hundreds..thousands), so the raw +-7 LFO /
         ; +-9 detune offsets that are huge in 8-bit are inaudible here. Scale them
         ; to the note: base8 = AUDF16 >> 6, then offset' = offset * base8 makes the

@@ -322,6 +322,9 @@ song_cnt    = V2+$73    ; songs in the menu (directory)
 song_dirok  = V2+$74    ; 1 = the directory has been read (or tried)
 song_idle   = V2+$75    ; frames the SONG knob must still rest before a load
 song_new    = V2+$76    ; 1 = a song has just been read into song_buf
+song_low    = V2+$77    ; 1 while lead_on triggers a song's A0..B1 note (65..79)
+na_t        = V2+$78    ; note_audf8: the caller's Y
+dn_ob       = V2+$79    ; draw_note: the octave of index 0
 song_ev     = V2+$72    ; events left in this tick (runaway guard)
 help_on     = V2+$5C    ; 1 = the help page is shown (HELP or ?; any key leaves)
 help_ln     = V2+$5D    ; help page: next text line to draw
