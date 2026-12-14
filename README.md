@@ -27,16 +27,17 @@ by softsynths like Surge XT: a tiny subset, running on real hardware.
 
 1. [Highlights](#highlights)
 2. [A tour of the screens](#a-tour-of-the-screens)
-3. [Quick start](#quick-start)
-4. [Controls at a glance](#controls-at-a-glance)
-5. [Playing notes](#playing-notes)
-6. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
-7. [Features in depth](#features-in-depth) — what each does and how to use it
-8. [Recipes](#recipes) — building specific sounds
-9. [How it works](#how-it-works) — architecture, POKEY, timing, memory
-10. [Known behaviors & limitations](#known-behaviors--limitations)
-11. [Testing](#testing)
-12. [Files & development](#files--development)
+3. [Hear it](#hear-it) — short videos with sound
+4. [Quick start](#quick-start)
+5. [Controls at a glance](#controls-at-a-glance)
+6. [Playing notes](#playing-notes)
+7. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
+8. [Features in depth](#features-in-depth) — what each does and how to use it
+9. [Recipes](#recipes) — building specific sounds
+10. [How it works](#how-it-works) — architecture, POKEY, timing, memory
+11. [Known behaviors & limitations](#known-behaviors--limitations)
+12. [Testing](#testing)
+13. [Files & development](#files--development)
 
 ---
 
@@ -153,6 +154,26 @@ other key goes back to the panel. A playing pattern keeps playing behind it.
 > The screenshots are taken from the emulator by `python3 -m tools.readme_shots`
 > (see [Files & development](#files--development)), so they can be regenerated
 > whenever the panel changes.
+
+---
+
+## Hear it
+
+Short videos of the synth playing, screen and sound together, recorded from the
+emulator (the POKEY output as the emulator renders it, loudness-normalised).
+Click one to open it on GitHub, or download it.
+
+| Video | What you hear | Settings |
+|---|---|---|
+| [**Pad chords**](docs/media/01_pad_chords.mp4) | Four chords (C, Am, F, G) built a note at a time under the sustain pedal: slow attack, long release, gentle vibrato. | `PRESET` PAD, `CLOCK` 15 KHZ, OPTION held |
+| [**Glide lead**](docs/media/02_lead_glide.mp4) | A legato melody where every note slides into the next, with vibrato. | `PRESET` LEAD with `HP FILTER` off, `CLOCK` 15 KHZ |
+| [**Arpeggiator**](docs/media/03_arpeggiator.mp4) | One held key per chord; the arpeggiator plays UP, DOWN, MINOR and OCT in turn. | `PRESET` ARP, `CLOCK` 15 KHZ |
+| [**Four waveforms**](docs/media/04_waveforms.mp4) | The same phrase on SQUARE, GRIT, BUZZ and NOISE — POKEY's four timbres. | INIT, `CLOCK` 15 KHZ |
+| [**Unison detune**](docs/media/05_detune_16bit.mp4) | A held note dry, then with `DETUNE` 6 and 12: the two voices beat into a chorus. | `CLOCK` 16-BIT |
+| [**Sequencer beat**](docs/media/06_sequencer_beat.mp4) | A 16-step riff with kick / snare / hat and accents; then `SWING` 10, then transposed up a fourth and a fifth and back. | 120 BPM, `DRUM` 8 |
+
+The videos are made by `python3 -m tools.readme_audio` (see
+[Files & development](#files--development)).
 
 ---
 
@@ -897,6 +918,10 @@ a 1 KB boundary.
   time while you flip pages, scroll or load presets.
 - **LFO vibrato is quantised in 8-bit** (whole AUDF steps): at the default octave
   small DEPTH values are inaudible and the first audible ones swing to one side.
+- **The HP filter adds a steady tone in the emulator** at twice its cutoff clock
+  (about 1.3 kHz in NORMAL; in 15 KHZ the clock is four times lower, about
+  320 Hz, because the cutoff divider isn't scaled for the clock mode). Not yet
+  checked on real hardware.
 - **During disk I/O** the title band may briefly turn black (the OS skips the
   colour-shadow copy while the drive works) — it comes back by itself.
 - **VU meters move one level per frame** (ballistics), so they trail an instant
@@ -978,6 +1003,9 @@ the committed `synth.xex` matches the source; it has not been run yet.
 - `tools/readme_shots.py` — regenerates the README screenshots in `docs/img/`
   (`python3 -m tools.readme_shots [scene…]`; same emulator setup as the test
   framework).
+- `tools/readme_audio.py` — records the README videos in `docs/media/`
+  (`python3 -m tools.readme_audio [demo…]`: emulator audio + a frame every
+  other video frame, muxed by `ffmpeg` into H.264/AAC mp4).
 - `synth.xex` / `synth.lst` — build outputs (executable + MADS listing). Only
   `synth.xex` is tracked; `synth.lst` and `shots/` (test screenshots and logs)
   are ignored. `docs/img/` (the README screenshots) is tracked.
