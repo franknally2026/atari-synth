@@ -16,7 +16,7 @@ There are four verification layers (plus a CI workflow that runs layers 1 and
 | 1. Memory-map sanity | `tools/memcheck.py` | every build (wired into `build.sh`) | no | the binary can't corrupt itself at runtime |
 | 2. Behavioural harness (legacy, unmaintained) | `tools/verify_synth.py` | historical only | yes (headless) | 103 register/RAM/UI checks across 26 sections |
 | 3. Acoustic + timeline framework | `tools/synthtest/` | on demand / before commit | yes (headless) | 195 scenarios: real PCM sound analysis + frame-by-frame trajectories |
-| 4. Offline simulation | `tools/offline/check.py` | after every build (`./build.sh check`, ~10 s) | **no** | 47 checks of the shipping `synth.xex` on a built-in 6502 interpreter: order of POKEY writes inside a frame, true boot state, one check per recent feature (incl. the paddle knob), input fuzz with per-frame invariants |
+| 4. Offline simulation | `tools/offline/check.py` | after every build (`./build.sh check`, ~10 s) | **no** | 81 checks of the shipping `synth.xex` on a built-in 6502 interpreter: order of POKEY writes inside a frame, true boot state, one check per recent feature (incl. the paddle knob), input fuzz with per-frame invariants |
 
 Plus one utility:
 
@@ -526,7 +526,7 @@ It exists because the emulator bridge shows POKEY's registers only at a frame
 boundary. Two routines writing the same register inside one frame (the voice
 loop and the drum, the voice loop and the filter clock) are invisible there;
 the simulation logs every write with a cycle stamp. `./build.sh check` runs it
-right after the build. It makes 47 checks:
+right after the build. It makes 81 checks:
 * boot state and step entry from boot;
 * HP FILTER / DRUM switched on under a sounding note;
 * a 96-combination survey: no audio register takes two values in one frame, no

@@ -1,39 +1,170 @@
 # Atari POKEY Synth
 
-A keyboard-playable POKEY synthesizer for the **PAL Atari 8-bit** (XL/XE), with a
-hi-res on-screen control panel, a 4-voice envelope engine, a pile of effects
-(LFO with selectable shape and destination, pitch envelope, unison detune,
-portamento, arpeggiator with modes, high-pass filter), three oscillator/clock
-modes, a three-sound drum voice, a 16-step sequencer with a drum lane and a BPM
-clock, and patch presets.
-Written from scratch in 6502 assembly (MADS), inspired loosely by softsynths
-like Surge XT — a tiny subset, running on real hardware.
+**A real-time, keyboard-playable synthesizer and groovebox for the 8-bit Atari
+XL/XE** — written from scratch in 6502 assembly, running on the stock POKEY
+sound chip, with a hi-res control panel of knobs, meters and a lit piano.
 
-Source: `synth.asm` plus the include files in `src/` → `synth.xex`.
+<p align="center">
+  <img src="docs/img/02_voice_playing.png" width="672"
+       alt="The Voice page while a note plays: knobs for every parameter, the ADSR picture, level meters, the NOTE readout and the lit piano key">
+</p>
 
-> **Just want to play it?** See the hands-on, step-by-step manual (first notes,
-> tutorials, recording a beat, saving sounds):
+Turn the computer's keyboard into a piano, shape the sound with an envelope,
+LFO, glide, unison detune, a pitch envelope, an arpeggiator and POKEY's own
+high-pass filter, then build a 16-step loop with drums under it — all live, at
+50 frames a second, on a machine from the early 1980s. It is loosely inspired
+by softsynths like Surge XT: a tiny subset, running on real hardware.
+
+> **Just want to play it?** The hands-on manual walks you through your first
+> notes, sound design, recording a beat and saving your work:
 > **[English](USER_GUIDE_EN.md)** · **[Polski](USER_GUIDE_PL.md)**.
-> This README is the technical reference (every parameter, the architecture).
+> This README shows what the synth is and how it looks, then serves as the
+> technical reference (every parameter, the architecture).
 
 ---
 
 ## Contents
 
-1. [Quick start](#quick-start)
-2. [Controls at a glance](#controls-at-a-glance)
-3. [Playing notes](#playing-notes)
-4. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
-5. [Features in depth](#features-in-depth) — what each does and how to use it
-6. [Recipes](#recipes) — building specific sounds
-7. [How it works](#how-it-works) — architecture, POKEY, timing, memory
-8. [Known behaviors & limitations](#known-behaviors--limitations)
-9. [Testing](#testing)
-10. [Files & development](#files--development)
+1. [Highlights](#highlights)
+2. [A tour of the screens](#a-tour-of-the-screens)
+3. [Quick start](#quick-start)
+4. [Controls at a glance](#controls-at-a-glance)
+5. [Playing notes](#playing-notes)
+6. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
+7. [Features in depth](#features-in-depth) — what each does and how to use it
+8. [Recipes](#recipes) — building specific sounds
+9. [How it works](#how-it-works) — architecture, POKEY, timing, memory
+10. [Known behaviors & limitations](#known-behaviors--limitations)
+11. [Testing](#testing)
+12. [Files & development](#files--development)
+
+---
+
+## Highlights
+
+- **A playable instrument, not a tracker.** Press a key and it sounds, the same
+  frame. Up to **4 voices** of polyphony, each with its own ADSR envelope, a
+  sustain pedal on OPTION, and a one-octave piano drawn on screen that lights up
+  the key that is sounding.
+- **A real sound-design kit on a 1979 chip.** Four POKEY waveforms (SQUARE,
+  GRIT, BUZZ, NOISE); an LFO with 4 shapes routed to pitch, volume or filter;
+  a pitch envelope for plucks and zaps; unison **DETUNE** for a fat chorus;
+  **GLIDE** portamento; a 4-mode **arpeggiator**; POKEY's hardware **high-pass
+  filter**.
+- **Three clock modes.** 4-voice 8-bit (NORMAL, 15 KHZ) for polyphony and grit,
+  or **16-BIT** for accurately tuned pitch (within a couple of cents) across the
+  whole range.
+- **A groovebox built in.** A 16-step sequencer with a separate **drum lane**
+  (kick, snare, hat), real-time recording with a one-bar count-in and
+  metronome, step entry, overdub, **swing**, **accents** and live **transpose**
+  (re-root the loop from the keyboard while it plays) — plus an instant
+  auto-beat (`RHYTHM`) for when you just want a pulse.
+- **A panel that looks like a synth.** A 320×192 bitmap screen with knobs,
+  waveform icons, an envelope picture, per-voice level meters and a step grid,
+  coloured with display-list interrupts and player/missile graphics (a title
+  bar that pulses on the beat, a moving playhead, a highlighted focus bar).
+- **Many ways to drive it.** Joystick, arrow keys, one-letter shortcuts to any
+  parameter, a **paddle as a real knob**, and a built-in **help page**.
+- **Keep your work.** Four patch presets (INIT / PAD / LEAD / ARP) and a disk
+  file that stores all four sounds **and** your pattern.
+- **Verified on real hardware and by ear.** Developed against a real PAL Atari
+  as well as the emulator; tested by a headless harness that records the
+  emulator's audio and measures pitch, timing and timbre (195 scenarios), plus
+  81 emulator-free checks on every build. NTSC machines are detected and
+  compensated for (checked in simulation so far).
+
+---
+
+## A tour of the screens
+
+The screen is split the same way on every page: a **title bar** with the
+**NOTE** readout and the level meters, the **panel** for the current page, a
+red **hint line** that always shows the keys that matter right now, and the
+**piano keyboard**. Parameters live on three pages — **Voice**, **FX / Patch**
+and **Sequencer** — and you move between them with the joystick (or arrows),
+**Tab**, or a parameter's shortcut letter.
+
+### Page 1 — Voice
+
+<p align="center">
+  <img src="docs/img/01_voice_page.png" width="560" alt="The Voice page at boot with the INIT patch">
+</p>
+
+This is what you see at start-up. Left column: the oscillator (`WAVEFORM`,
+shown as a row of icons with the active one boxed; `VOLUME`; `OCTAVE`; `CLOCK`)
+and the LFO. Right column: the **ADSR envelope** and the arpeggiator. The small
+picture between the columns is the envelope's shape, redrawn as you turn
+`ATTACK`, `DECAY`, `SUSTAIN`, `RELEASE` or `VOLUME`. The selected parameter's
+label sits on an **orange bar**; each label has one underlined letter — its
+shortcut key.
+
+The picture at the top of this README is the same page with the **PAD**
+preset loaded and a note held: a slow attack and high sustain give the
+trapezoid envelope, the meters under the title show the sounding voices, the
+NOTE field reads `A 6`, and the key being played is lit on the piano.
+
+### Page 2 — FX / Patch
+
+<table>
+  <tr>
+    <td><img src="docs/img/03_fx_page.png" width="400" alt="The FX / Patch page with DETUNE, GLIDE, an LFO routed to volume and a pitch envelope"></td>
+    <td><img src="docs/img/06_fx_16bit.png" width="400" alt="The FX / Patch page in 16-BIT mode: HP FILTER and GLIDE are struck through"></td>
+  </tr>
+  <tr>
+    <td>Effects dialled in: unison <code>DETUNE</code>, <code>GLIDE</code>, the LFO routed to <b>VOLUME</b> (tremolo) with a <b>RAMP</b> shape, and a <code>PITCH ENV</code>. <code>PRESET</code> is selected, so the hint line shows how to save a patch or write the bank to disk.</td>
+    <td>The same page in <b>16-BIT</b> clock mode: <code>HP FILTER</code> and <code>GLIDE</code> are <s>struck through</s> because 16-bit pairs up the channels they need (<code>DRUM</code> and <code>RHYTHM</code> on page 3 likewise).</td>
+  </tr>
+</table>
+
+### Page 3 — Sequencer
+
+<p align="center">
+  <img src="docs/img/sequencer.gif" width="560" alt="Animated: the sequencer playing a 16-step pattern with a drum lane">
+</p>
+
+The beat page: `TEMPO` (in BPM), `DRUM`, `RHYTHM` and `SWING` on top, and the
+**16-step grid** below. The top row is the note lane (♪ note, `-` tie, `·`
+rest), the row under it the drum lane (`K` kick, `S` snare, `H` hat; an
+**inverse** cell is an accented step). The **arrow** and the blue bar mark the
+step that is playing, the title bar pulses on each beat, and the piano key of
+the sequencer's note lights up in blue. START plays and stops, SELECT arms
+recording.
+
+<table>
+  <tr>
+    <td><img src="docs/img/04_sequencer.png" width="400" alt="The sequencer page while a pattern plays"></td>
+    <td><img src="docs/img/05_step_entry.png" width="400" alt="Step entry: record armed with the clock stopped"></td>
+  </tr>
+  <tr>
+    <td><b>Playing.</b> The hint line lists the transport keys: START play, SELECT record, <code>X</code> transpose, Shift+<code>&lt;</code> clear.</td>
+    <td><b>Step entry</b> (record armed, clock stopped): every key you press writes one step at the blue write head. Space adds a rest, Backspace undoes, holding OPTION accents the step.</td>
+  </tr>
+</table>
+
+### Help page
+
+<p align="center">
+  <img src="docs/img/07_help.png" width="560" alt="The help page listing every key">
+</p>
+
+Press **HELP** (XL/XE) or **`?`** at any time for every key on one screen; any
+other key goes back to the panel. A playing pattern keeps playing behind it.
+
+> The screenshots are taken from the emulator by `python3 -m tools.readme_shots`
+> (see [Files & development](#files--development)), so they can be regenerated
+> whenever the panel changes.
 
 ---
 
 ## Quick start
+
+**Just run it.** `synth.xex` is committed, so all you need is an Atari
+XL/XE with 64 KB (real or emulated) in **PAL** mode: load the file from DOS, or open
+it in an emulator (Altirra, or `atari800 -pal synth.xex`). Plug a joystick into
+port 1, or use the arrow keys. Boot it from DOS 2.5 (or another DOS with a
+`D:` handler) if you want to save presets and patterns to disk.
+
+**Build it** from source:
 
 ```sh
 ./build.sh          # assemble -> synth.xex (runs the build-time memory check)
@@ -41,14 +172,15 @@ Source: `synth.asm` plus the include files in `src/` → `synth.xex`.
 ./build.sh check    # assemble and run the emulator-free behaviour check
 ```
 
-Requires `mads` and `atari800` on `PATH`. The `.xex` is a standard Atari binary
-load file (loads at `$2000`, runs at `main`). It is built and
-tested for **PAL** (`atari800 -pal`); an NTSC machine is detected at start-up
-and compensated for (see Known limitations).
+Requires `mads` and `atari800` on `PATH`. Source: `synth.asm` plus the include
+files in `src/`. The `.xex` is a standard Atari binary load file (loads at
+`$2000`, runs at `main`). It is built and tested for **PAL**; an NTSC machine
+is detected at start-up and compensated for (see
+[Known behaviors & limitations](#known-behaviors--limitations)).
 
-When it boots you get the control panel up top and a drawn piano keyboard along
-the bottom. Press a letter/number key to play; use the joystick to drive the
-panel.
+When it boots you get the [Voice page](#page-1--voice) with the piano along the
+bottom. Press `Q`…`P` to play, the joystick or arrows to move around the panel,
+**HELP** or `?` for the key list.
 
 ---
 
@@ -70,7 +202,9 @@ panel.
 | **Shift+`<`** (CLEAR) | Wipe the sequencer pattern (notes and drum lane) |
 | **Space** / **Backspace** | In sequencer step entry only: enter a **rest** step / **delete** the last step |
 | **Shift+S** / **Shift+G** | While `PRESET` is selected: **save** / **load** all four preset slots to / from disk (`D:SYNTH.PRE`) |
-| **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing) |
+| **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing); while record is armed it marks an **accent** instead |
+| **`X`** | Sequencer **TRANSPOSE** mode on / off: while a pattern plays, a piano key re-roots it (see [Sequencer](#step-sequencer)) |
+| **HELP** / **`?`** | Show the **help page** (every key on one screen); any key goes back |
 
 The joystick direction is read from the OS shadow `STICK0` (`$0278`) and the fire
 button from the hardware trigger register `STRIG0` (`$D010`), so use the joystick
@@ -155,8 +289,12 @@ shown in **inverse video** (the focus highlight).
 - **Page 1 — Voice** (params 0–11): oscillator, envelope, vibrato, arpeggiator.
 - **Page 2 — FX / Patch** (params 12–18): detune, filter, glide, preset, LFO
   destination and shape, pitch envelope.
-- **Page 3 — Sequencer / Rhythm** (params 19–21): tempo, drum, rhythm, plus the
-  16-step grid (note row + drum lane) and transport.
+- **Page 3 — Sequencer / Rhythm** (params 19–22): tempo, drum, rhythm, swing,
+  plus the 16-step grid (note row + drum lane) and transport.
+
+See [A tour of the screens](#a-tour-of-the-screens) for a picture of each page.
+On screen a few labels are shortened to fit the column (`LFO SHAPE` is drawn
+as `LFO SHAP`).
 
 (**Shift+Tab** jumps to the previous page.)
 
@@ -404,7 +542,8 @@ note key is down (where a second *key* couldn't be detected).
 ### Step sequencer
 
 A 16-step pattern sequencer on the **Sequencer page** (page 3 — navigate to
-`TEMPO`/`DRUM`/`RHYTHM`, or press Tab, to see the step grid). The pattern has
+`TEMPO`/`DRUM`/`RHYTHM`/`SWING`, or press Tab, to see the step grid; pictured in
+[the tour](#page-3--sequencer)). The pattern has
 two 16-step lanes: a **note lane** (each step a note, a rest or a tie) and a
 **drum lane**, so one step can hold a note **and** a drum hit. The grid shows
 them as two rows. Note row: **♪** note, **`-`** tie, **`·`** rest, with a **↓**
@@ -698,20 +837,21 @@ OPTION).
 
 ### Memory map (high level)
 
-- Code + tables: `$2000`–`$38DD`
+- Code + tables: `$2000`–`$3948`
 - Display list + step glyphs + text + pitch tables (`chromatic`, `chrom15`,
-  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FCE`
+  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FFC`
 - Framebuffer: `$4000`–`$5FFF` (two LMS regions, FB1 `$4000` / FB2 `$5000`)
 - Line-address table: `$6000`–`$617F`
 - Preset bank: `$6180`–`$61D3` (4 × 21 bytes; it used to sit at `$0700`, inside
   DOS 2.x's FMS area)
-- High segment: `$6200`–`$6712` — voice allocator, channel ownership (HPF/drum), progressive page redraw +
+- High segment: `$6200`–`$673A` — voice allocator, channel ownership (HPF/drum), progressive page redraw +
   hint line, CLEAR key, disk presets (CIO, IOCB #1), 16-bit dead-divider dodge,
   15 KHZ table lookup, DLI + PMG colour
 - Second work-variable page `V2`: `$6800`–`$684F` in use (the unused start of
   the PM area; the whole page `$6800`–`$68FF` is zeroed at start-up like page 6)
-- PM graphics: `$6800` (PMBASE, single-line; players 0–2 at `$6C00`–`$6EFF`)
-- Feature segment: `$7000`–`$787E` — tempo clock, sequencer (nearest-step
+- PM graphics: `$6800` (PMBASE, single-line; missiles `$6B00`, players 0–3 at
+  `$6C00`–`$6FFF` — 0–2 focus bar / playhead, 3 the lit piano key)
+- Feature segment: `$7000`–`$7F61` — tempo clock, sequencer (nearest-step
   recording, count-in + metronome, drum lane), drum sounds, LFO shapes /
   destinations, pitch envelope, paddle knob, octave keys, NOTE field, envelope
   picture, BPM / named-value widgets
@@ -799,7 +939,7 @@ workflows, and unusual/edge scenarios).
 python3 -m tools.synthtest.run            # run everything
 python3 -m tools.synthtest.run acoustic   # one group
 python3 -m tools.synthtest.run --no-audio # skip PCM capture (timeline only)
-./build.sh check                          # build + emulator-free check (47 checks, ~10 s)
+./build.sh check                          # build + emulator-free check (81 checks, ~10 s)
 ```
 
 See **`tools/synthtest/README.md`** for the full framework documentation.
@@ -810,7 +950,7 @@ the shipping `synth.xex` keeps POKEY IRQs off. A full run with audio takes
 legacy and no longer maintained; see `TESTING.md`.)
 
 `./build.sh check` also runs `tools/offline/check.py`, which runs the shipping
-`synth.xex` on a built-in 6502 interpreter with no emulator (47 checks,
+`synth.xex` on a built-in 6502 interpreter with no emulator (81 checks,
 including one per feature above and the paddle knob). A GitHub Actions workflow,
 `.github/workflows/ci.yml`, builds MADS, runs `./build.sh check` and checks that
 the committed `synth.xex` matches the source; it has not been run yet.
@@ -835,8 +975,12 @@ the committed `synth.xex` matches the source; it has not been run yet.
 - `.github/workflows/ci.yml` — CI: build MADS, `./build.sh check`, committed
   `synth.xex` matches the source (not run yet).
 - `tools/synthtest/` — the test framework (see its README).
+- `tools/readme_shots.py` — regenerates the README screenshots in `docs/img/`
+  (`python3 -m tools.readme_shots [scene…]`; same emulator setup as the test
+  framework).
 - `synth.xex` / `synth.lst` — build outputs (executable + MADS listing). Only
-  `synth.xex` is tracked; `synth.lst` and `shots/` are ignored.
+  `synth.xex` is tracked; `synth.lst` and `shots/` (test screenshots and logs)
+  are ignored. `docs/img/` (the README screenshots) is tracked.
 - `synth_emu.xex` / `synth_emu.lst` — test-only build (`-d:EMU_KBD_IRQ=1`) made
   by the test harness; never ship it (it dead-keys real hardware).
 
