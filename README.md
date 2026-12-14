@@ -181,7 +181,6 @@ Click one to open it on GitHub, or download it.
 | [**Song: Toccata in D minor**](docs/media/08_song_toccata.mp4) | Bach's opening, mordents and all, on an organ patch. | `SONG` TOCCAT, 16-BIT |
 | [**Turning the knobs while it plays**](docs/media/09_song_experiment.mp4) | Vivaldi's *Spring* while the knobs move: BUZZ, vibrato, GRIT, a pitch envelope, a long release, the melody up an octave, the bass off and on, 200 BPM. | `SONG` SPRING |
 | [**More songs (medley)**](docs/media/10_song_medley.mp4) | About 15 s each of Bach's *Air*, Mozart's *Rondo alla Turca* and *Eine kleine Nachtmusik*, Chopin's *Nocturne* Op. 9 No. 2, and Vivaldi's *Winter*. | the demo disk, 16-BIT |
-| [**Mountain King in MIXED: melody + drums**](docs/media/11_song_king_mixed.mp4) | The same song with CLOCK on MIXED: the in-tune 16-bit melody with the song's drum groove instead of the bass. | `SONG` KING, `CLOCK` MIXED |
 
 The videos are made by `python3 -m tools.readme_audio` (see
 [Files & development](#files--development)).
