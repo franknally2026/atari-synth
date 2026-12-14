@@ -248,6 +248,15 @@ def song_knobs(s):
     song_take(s, "SPRING", "09_song_experiment", body)
 
 
+def song_king_mixed(s):
+    """The Mountain King in MIXED: the same in-tune 16-bit melody, with the
+    song's drum groove instead of the bass."""
+    def body(t):
+        s.set("clock15", 3); t.run(2000)
+    song_take(s, "KING", "11_song_king_mixed", body, tail=40)
+    s.set("clock15", 0); s.poke(A.prev_clkm, 0); s.frame(4)
+
+
 MEDLEY = [("AIR", 800), ("TURCA", 700), ("NACHT", 700), ("NOCTUR", 900), ("WINTER", 800)]
 
 
@@ -271,7 +280,7 @@ def song_medley(s):
 
 
 DEMOS = [demo_pad, demo_lead, demo_arp, demo_waves, demo_detune, demo_beat,
-         song_king, song_bach, song_knobs, song_medley]
+         song_king, song_bach, song_knobs, song_medley, song_king_mixed]
 
 
 

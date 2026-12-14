@@ -89,6 +89,7 @@ allocator (`alim`), the way `DRUM` and `HP FILTER` already do:
 | 8-bit, `HP FILTER` | 4 (its filter-clock writes are skipped) | 1 (filtered) |
 | 8-bit, `HP FILTER` + `DRUM` | none (bass silent) | 1 |
 | 16-BIT | pair 3+4 | 1 pair |
+| MIXED | none (silent: no 8-bit bass is in tune) — channel 4 is the drum | 1 pair (ch1+2) |
 
 A voice sounding on the bass channel is evicted (`ce_one`), and the voice
 loop skips the bass channel, so every audio register still has one writer a

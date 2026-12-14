@@ -233,6 +233,10 @@ DRUM and RHYTHM don't work** in it — their labels are drawn **struck through**
 while CLOCK is 16-BIT. (LFO, PITCH ENV and DETUNE still work.) Turn CLOCK back to
 **NORMAL** for the brighter, 4-voice default.
 
+**Want drums too?** Turn CLOCK one step further to **MIXED**: you keep one
+perfectly tuned 16-bit voice, and **DRUM** and **RHYTHM** work again (only HP
+FILTER and GLIDE are struck through). It plays one note at a time.
+
 ### 5.5 A gliding lead (portamento)
 
 **Portamento** makes each new note *slide* from the previous one.
@@ -451,6 +455,11 @@ Now the fun part — **the melody uses your current sound**. While it plays:
 
 **BASS** (next to SONG, shortcut `B`) sets how loud the bass line is; **OFF**
 turns it off.
+
+**Drums with KING or TURCA:** these two songs bring a drum groove. Switch
+**CLOCK** to **MIXED** while they play and you hear the melody with drums
+instead of the bass line (MIXED has no bass: on the Atari a bass can only be
+played in tune in 16-BIT). Back to **16-BIT** for melody + bass.
 
 The demo disk has eight songs: **AIR** (Bach's *Air*), **KING** (Grieg's
 *In the Hall of the Mountain King*, speeding up like the real thing),

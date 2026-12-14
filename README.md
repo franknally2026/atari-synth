@@ -52,9 +52,9 @@ by softsynths like Surge XT: a tiny subset, running on real hardware.
   a pitch envelope for plucks and zaps; unison **DETUNE** for a fat chorus;
   **GLIDE** portamento; a 4-mode **arpeggiator**; POKEY's hardware **high-pass
   filter**.
-- **Three clock modes.** 4-voice 8-bit (NORMAL, 15 KHZ) for polyphony and grit,
-  or **16-BIT** for accurately tuned pitch (within a couple of cents) across the
-  whole range.
+- **Four clock modes.** 4-voice 8-bit (NORMAL, 15 KHZ) for polyphony and grit,
+  **16-BIT** for accurately tuned pitch (within a couple of cents) across the
+  whole range, or **MIXED**: one 16-bit voice, just as well tuned, plus the drums.
 - **A groovebox built in.** A 16-step sequencer with a separate **drum lane**
   (kick, snare, hat), real-time recording with a one-bar count-in and
   metronome, step entry, overdub, **swing**, **accents** and live **transpose**
@@ -308,6 +308,7 @@ How many notes can ring at once depends on what borrows channels:
 | `HP FILTER` > 0 (channels 3 and 4 are the filter clocks) | 2 |
 | `HP FILTER` > 0 **and** `DRUM` > 0 | 1 |
 | **16-BIT** clock (each voice uses a channel pair) | 2 |
+| **MIXED** clock (a 16-bit pair + the drum channel) | 1 |
 
 `DETUNE` > 0 (unison) then **halves** that again: every note takes a pair of
 voices (4 → 2 notes, 3 → 1 note pair, 2 → 1 note). With only one voice left
@@ -343,7 +344,7 @@ as `LFO SHAP`).
 | 0 | `WAVEFORM` | SQUARE / GRIT / BUZZ / NOISE | 1 | Oscillator timbre (POKEY distortion) |
 | 1 | `VOLUME` | 0–15 | 1 | Envelope peak / master level |
 | 2 | `OCTAVE` | −2 … +2 (−2 … +0 in NORMAL / 15 KHZ) | 1 | Transpose the keyboard by octaves |
-| 3 | `CLOCK` | NORMAL / 15 KHZ / 16-BIT | 1 | Oscillator clock / range mode |
+| 3 | `CLOCK` | NORMAL / 15 KHZ / 16-BIT / MIXED | 1 | Oscillator clock / range mode |
 | 4 | `LFO RATE` | 0–15 | 1 | LFO speed (higher = faster) |
 | 5 | `LFO DEPTH` | 0–15 (0 = off) | 1 | LFO amount (pitch wobble by default; see `LFO DEST`) |
 | 6 | `ATTACK` | 0–15 | 1 | Envelope attack time (0 = instant, 15 = slow) |
@@ -528,6 +529,15 @@ Three oscillator modes, each with its own tuning and channel layout:
   `DRUM` and `RHYTHM` are **inert** in 16-bit and drawn struck through on the
   panel (no spare channels). `LFO`, `PITCH ENV` and `DETUNE` still work (except
   `LFO DEST` FILTER, which needs the filter).
+- **MIXED** — channels 1+2 joined into one 16-bit pair on the 1.79 MHz clock
+  (AUDCTL `$50`), **tuned exactly like 16-BIT**, and channels 3/4 left 8-bit so
+  that **`DRUM` and `RHYTHM` work**: one in-tune melody voice plus the drum
+  machine. Channel 3 is idle — no bass, because an 8-bit bass can't be played
+  in tune (on the 15 kHz clock every song's bass had notes 12–32 cents off, even
+  with the whole song re-pitched to suit it). `HP FILTER` and `GLIDE` are inert
+  (struck through); `DETUNE` has no pair to make (one voice). With a song, MIXED
+  plays the melody and the song's drum groove (`KING`, `TURCA`) instead of its
+  bass.
 
 ### High-pass filter (`HP FILTER`)
 
@@ -741,7 +751,8 @@ keyboard's C2, so a small song-only table adds A0–B1, which the Mountain
 King's bass and the Nocturne's left hand need.
 
 **Channels and tuning.** The bass takes a POKEY channel the way `DRUM` and
-`HP FILTER` do, so the lead has fewer voices: 1 pair in 16-BIT; 3 in the plain
+`HP FILTER` do, so the lead has fewer voices: 1 pair in 16-BIT (in MIXED the
+bass is silent and the drum plays instead); 3 in the plain
 8-bit modes, 2 with `DRUM` (bass on channel 3, drum on 4), 1 with `HP FILTER`
 (bass on channel 4); with `HP FILTER` **and** `DRUM` the bass is silent. The
 lead is one line (the top note of the MIDI parts it comes from), the bass the
@@ -1011,7 +1022,7 @@ a 1 KB boundary.
 - **8-bit modes stop at OCTAVE +0** — above that the 8-bit divider can't
   resolve a semitone. 16-bit mode is in tune across the whole range.
 - **POKEY "NOISE" is a periodic poly pattern, not white noise** (semi-tonal).
-- **16-bit mode is 2-voice** (channel pairs); NORMAL/15 kHz are 4-voice, minus
+- **16-bit mode is 2-voice** (channel pairs), **MIXED 1-voice** (+ the drum); NORMAL/15 kHz are 4-voice, minus
   the channels DRUM (3 voices) and HP FILTER (2 voices; 1 with DRUM) borrow.
 - **DETUNE halves the polyphony** — each note is a unison pair of voices.
 - **DETUNE in the 8-bit modes is coarse.** The partner is offset by whole AUDF
@@ -1044,7 +1055,7 @@ a 1 KB boundary.
 - **VU meters move one level per frame** (ballistics), so they trail an instant
   attack by a few frames — this keeps the per-pixel meter drawing inside the
   frame budget.
-- **`DRUM`, `RHYTHM`, `GLIDE` and `HP FILTER` are disabled in 16-bit mode** (the
+- **`DRUM`, `RHYTHM`, `GLIDE` and `HP FILTER` are disabled in 16-bit mode** (in MIXED only `GLIDE` and `HP FILTER`; the
   channel pairing leaves no spare channels) — they're struck through on screen.
   `LFO`, `PITCH ENV` and `DETUNE` still work in 16-bit (offset scaled to the
   note); `LFO DEST` FILTER does nothing there, like the filter itself.

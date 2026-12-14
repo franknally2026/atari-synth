@@ -414,12 +414,18 @@ draw_label1                     ; X = param: its label (focus = inverse) + strik
 dpgl_inv
         sta pl_inv
         jsr print_label         ; (leaves bc_col at the label's end column)
-        lda clock15             ; 16-bit mode disables some FX -> strike them through
+        lda clock15             ; 16-BIT / MIXED disable some FX -> strike them through
         cmp #2
-        bne dpgl_next
+        bcc dpgl_next
         ldx s_kc
         lda p_inert16,x
         beq dpgl_next
+        ldy clock15
+        cpy #3
+        bne dpgl_strike         ; 16-BIT: every flagged param
+        and #2                  ; MIXED: only those flagged inert there too
+        beq dpgl_next
+dpgl_strike
         jsr draw_strike
 dpgl_next
         rts

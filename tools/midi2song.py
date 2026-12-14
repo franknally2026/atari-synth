@@ -148,9 +148,10 @@ def choose(lead_line, bass_line, want_drums, force):
     if keep_bass and (f["bass"]["bad"] > BASS_MAX_BAD or f["clashes"] > 0.05 * f["lead"]["n"]):
         keep_bass = False
         rep.append(f"  -> bass DROPPED: out of tune / clashing with the lead in {CLOCK_NAME[mode]}")
-    keep_drums = want_drums and mode != pitch.MODE_16BIT
-    if want_drums and not keep_drums:
-        rep.append("  -> drums DROPPED: 16-BIT has no channel for the drum")
+    keep_drums = want_drums
+    if want_drums and mode == pitch.MODE_16BIT:
+        rep.append("  -> drums kept for MIXED: 16-BIT has no drum channel; switch CLOCK to MIXED "
+                   "for melody + drums (no bass there)")
     return mode, keep_bass, keep_drums, rep
 
 
