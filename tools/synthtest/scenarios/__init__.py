@@ -6,7 +6,7 @@ AUDIO_RECORD bridge command, so the framework degrades gracefully.
 """
 from . import (bridge, core, acoustic, combos, sequencer, arpmodes, portamento,
                drum, hpfilter, presets, stress, quantitative, timing, workflow,
-               input, review2026, proposals, review2, review3, features)
+               input, review2026, proposals, review2, review3, features, song)
 
 # (scenario, needs_audio). Sequencer behavioural checks don't need audio; only
 # its PCM playback check does.
@@ -123,4 +123,7 @@ REGISTRY = (
     + [(fn, False) for fn in review3.SCENARIOS]
     # features added after the third review (docs/ROADMAP.md)
     + [(fn, False) for fn in features.SCENARIOS]
+    # the MIDI song player (docs/MIDI_PLAYER.md)
+    + [(fn, False) for fn in song.SCENARIOS]
+    + [(fn, True) for fn in song.AUDIO]
 )

@@ -16,6 +16,19 @@ if [ "$1" = "check" ]; then
     python3 tools/offline/check.py
 fi
 
+# the bootable disk: Altirra DOS + the synth as AUTORUN.SYS + the demo songs
+if [ "$1" = "atr" ] || [ "$1" = "runatr" ]; then
+    T=$(mktemp)
+    tr '\n' '\233' < tools/atr/disk-license.txt > "$T"
+    python3 tools/mkatr.py synth.atr tools/atr/dos.sys synth.xex=AUTORUN.SYS \
+        "$T=LICENSE.TXT" docs/songs/*.SNG
+    rm "$T"
+    python3 tools/mkatr.py --list synth.atr
+fi
+if [ "$1" = "runatr" ]; then
+    atari800 -pal synth.atr
+fi
+
 if [ "$1" = "run" ]; then
     atari800 -pal synth.xex
 fi

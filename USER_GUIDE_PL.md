@@ -27,6 +27,7 @@ klawiaturze i wykonuj kolejne kroki.
   - [5.9 Nagraj sekwencję (sekwencer)](#59-nagraj-sekwencję-sekwencer)
   - [5.10 Dodaj ścieżkę perkusji do sekwencji](#510-dodaj-ścieżkę-perkusji-do-sekwencji)
   - [5.11 Zapisz i przywołaj brzmienia (presety)](#511-zapisz-i-przywołaj-brzmienia-presety)
+  - [5.12 Zagraj utwór i kręć gałkami](#512-zagraj-utwór-i-kręć-gałkami)
 - [6. Ściąga ze sterowaniem](#6-ściąga-ze-sterowaniem)
 - [7. Rozwiązywanie problemów / FAQ](#7-rozwiązywanie-problemów--faq)
 - [8. Wskazówki](#8-wskazówki)
@@ -73,8 +74,8 @@ zaznaczenie w górę/dół poza koniec strony, a ono samo przechodzi na następn
   (vibrato), obwiednia (attack/decay/sustain/release) i oba regulatory arpeggiatora.
 - **Strona 2 — FX / Patch:** detune, filtr górnoprzepustowy, glissando, presety,
   cel i kształt LFO oraz obwiednia wysokości.
-- **Strona 3 — Sequencer:** tempo (w BPM), perkusja, rytm i 16-krokowa siatka, na
-  której budujesz bity.
+- **Strona 3 — Sequencer:** tempo (w BPM), perkusja, rytm, swing, 16-krokowa
+  siatka, na której budujesz bity, oraz odtwarzacz utworów (SONG, BASS — zob. 5.12).
 
 ---
 
@@ -260,7 +261,7 @@ robi.)
 Przytrzymaj jeden klawisz i pozwól syntezatorowi grać powtarzający się wzór
 akordu.
 
-1. Wybierz **ARPEGGIO** (strona 1, Voice — skrót `A`) i zwiększ do około **8**.
+1. Wybierz **ARPEGGIO** (strona 1, Voice — skrót `A`) i zwiększ do **8**.
 2. **Przytrzymaj** klawisz — usłyszysz 4-dźwiękowe arpeggio zbudowane na tym
    dźwięku. Wyższe ARPEGGIO = szybciej.
 3. Wybierz **ARP MODE** (tuż obok na stronie 1 — `Shift+A`) i wypróbuj wzory.
@@ -287,7 +288,7 @@ wolnym kanale i gra dalej.)
 Jest osobny głos perkusyjny z trzema brzmieniami. Najpierw go **włącz**, potem
 **wyzwól**.
 
-1. Wybierz **DRUM** (strona 3, Sequencer — `Shift+D`) i zwiększ do około **8**. To
+1. Wybierz **DRUM** (strona 3, Sequencer — `Shift+D`) i zwiększ do **8**. To
    włącza perkusję i ustawia, jak długo wybrzmiewa każde uderzenie. (Samo w sobie
    nic jeszcze nie robi — trzeba je *wyzwolić*.) Gdy DRUM jest włączony, perkusja
    zatrzymuje jeden kanał dla siebie, więc na melodię zostają trzy głosy zamiast
@@ -443,6 +444,46 @@ wersją nadal się wczytuje (bez sekwencji — ta w pamięci zostaje); brzmienia
 najstarszych plików dostają LFO DEST = PITCH, LFO SHAPE = TRIANG i
 PITCH ENV = OFF.
 
+### 5.12 Zagraj utwór i kręć gałkami
+
+Syntezator może grać utwór, podczas gdy **Ty** grasz na syntezatorze. Utwory
+to pliki na dysku (`.SNG`); dysk demo zawiera klasykę.
+
+1. Uruchom syntezator z dysku z utworami (potrzebny jest DOS — zob. README).
+   Przejdź na **stronę sekwencera** (naciskaj **Tab**, aż zobaczysz siatkę
+   kroków) i wybierz **SONG** w dolnym wierszu (`Shift+G` — chyba że zaznaczony
+   jest PRESET: wtedy Shift+G wczytuje presety z dysku). Stacja zaszumi:
+   syntezator czyta listę utworów.
+2. Kręć **SONG** w prawo, by przewijać nazwy — **KING** to *W grocie Króla
+   Gór* Griega. Zatrzymaj się na utworze i odczekaj sekundę: wczyta się
+   (brzmienie zmieni się na brzmienie utworu). **Return** wczytuje od razu.
+3. Naciśnij **START**. Melodia gra z linią basu, a Król Gór stale
+   przyspiesza, jak w oryginale. Ponowne **START** ją zatrzymuje.
+
+A teraz najlepsze — **melodia gra Twoim bieżącym brzmieniem**. W trakcie gry:
+
+- Wróć Tabem na stronę Voice i zmień **WAVEFORM** na BUZZ, potem GRIT.
+- Podkręć **LFO DEPTH** (vibrato) albo **PITCH ENV** („zap” na każdej nucie).
+- Ustaw długie **RELEASE**, a nuty zaczną się ze sobą zlewać.
+- Zmień **TEMPO**, żeby przyspieszyć lub zwolnić utwór, **OCTAVE**, żeby
+  przesunąć melodię.
+- Graj na klawiaturze razem z utworem.
+
+**BASS** (obok SONG, skrót `B`) ustawia głośność basu; **OFF** go wyłącza.
+
+Na dysku demo jest osiem utworów: **KING** (Grieg), **TOCCAT** (*Toccata
+d-moll* Bacha, brzmieniem organów), **AIR** (*Aria* Bacha), **TURCA** (*Rondo
+alla Turca* Mozarta), **NACHT** (*Eine kleine Nachtmusik* Mozarta), **NOCTUR**
+(*Nokturn* op. 9 nr 2 Chopina), **SPRING** i **WINTER** (Vivaldi). Każdy
+przynosi własne brzmienie — a potem możesz je dowolnie zmieniać.
+
+Jeśli SONG pokazuje **NODISK**, syntezator nie znalazł stacji dysków (`D:`);
+**NONE** znaczy, że na dysku nie ma utworów. Zmieniłeś dysk? Ustaw SONG na
+**OFF** i naciśnij **Return**, by wczytać listę ponownie.
+
+**Własne utwory.** Plik MIDI można zamienić na plik utworu na PC (zob. README,
+„MIDI song player”); skopiuj go na dysk, a pojawi się na liście.
+
 ---
 
 ## 6. Ściąga ze sterowaniem
@@ -469,7 +510,11 @@ PITCH ENV = OFF.
 - **Podkreślona litera** regulatora od razu na niego przeskakuje (Shift+litera dla
   tych, których litera jest też narysowana w negatywie), np. `V`→VOLUME,
   `C`→CLOCK, `A`→ARPEGGIO, `H`→HP FILTER, `F`→LFO DEST, `Shift+W`→WAVEFORM,
-  `Shift+T`→TEMPO, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING
+  `Shift+T`→TEMPO, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING,
+  `Shift+G`→SONG, `B`→BASS (gdy zaznaczony jest PRESET, Shift+G wczytuje
+  presety z dysku)
+- **Return** na **SONG** — wczytuje pokazany utwór; na OFF ponownie czyta listę
+  utworów z dysku
 
 **Joystick (port 1)**
 - Góra / Dół — wybierz regulator (podświetlenie się przesuwa; strony przeskakują
@@ -495,8 +540,8 @@ PITCH ENV = OFF.
   DECAY, SUSTAIN, RELEASE, ARPEGGIO, ARP MODE
 - Strona 2 — FX / Patch: DETUNE, HP FILTER, GLIDE, PRESET, LFO DEST, LFO SHAPE,
   PITCH ENV
-- Strona 3 — Sequencer: TEMPO, DRUM, RHYTHM, SWING (+ siatka kroków: dźwięki i ścieżka
-  perkusji)
+- Strona 3 — Sequencer: TEMPO, DRUM, RHYTHM, SWING, SONG, BASS (+ siatka kroków:
+  dźwięki i ścieżka perkusji)
 
 ---
 
@@ -513,8 +558,8 @@ sobie albo przytrzymaj **OPTION** (pedał sustain) i je naciskaj — będą
 wybrzmiewać razem.
 
 **Dźwięki brzmią za wysoko / trochę fałszują.**
-To domyślny zegar NORMAL (gra w wysokim rejestrze, a wysokie dźwięki są lekko
-rozstrojone). Ustaw **CLOCK** na **16-BIT**, by mieć dokładny, czysty strój.
+To domyślny zegar NORMAL (gra w wysokim rejestrze, a jego strój jest nieco
+niedokładny). Ustaw **CLOCK** na **16-BIT**, by mieć dokładny, czysty strój.
 
 **Niektóre regulatory są przekreślone.**
 Jesteś w trybie 16-BIT: HP FILTER, GLIDE, DRUM i RHYTHM w nim nie działają. Przełącz
@@ -584,9 +629,9 @@ wtedy, gdy **DRUM > 0**, i nie w trybie 16-BIT.
 - **Na szarpnięcie albo tom:** krótka obwiednia (5.1) plus trochę PITCH ENV.
 - **Na pad:** wolny ATTACK i RELEASE, wysoki SUSTAIN, odrobina DETUNE,
   przytrzymane przez OPTION.
-- **Zbuduj groove:** nagraj krótką melodię (5.9), a potem dograj ścieżkę
-  perkusji (5.10) — w tym samym albo kolejnym nagraniu; ustaw TEMPO i niech pętla gra, a Ty graj do tego
-  na wierzchu.
+- **Zbuduj groove:** nagraj krótką melodię (5.9) i, nie rozbrajając nagrywania,
+  dograj ścieżkę perkusji (5.10); ustaw TEMPO i niech pętla gra, a Ty graj do
+  tego na wierzchu.
 - **Zgubiłeś brzmienie, które miałeś?** Jeśli zapisałeś je do presetu (5.11), po
   prostu ponownie wybierz ten slot.
 

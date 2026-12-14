@@ -18,6 +18,7 @@ from tools.synthtest.harness import Synth, A, P, SHOTS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(os.path.join(HERE, "..", "docs", "img"))
+SONGS = os.path.abspath(os.path.join(HERE, "..", "docs", "songs"))
 SCALE = 2
 
 
@@ -162,12 +163,37 @@ def scene_help(s):
     s.drain(); s.key("SPACE"); s.frame(40); s.settle_display()
 
 
-SCENES = [scene_voice, scene_voice_play, scene_fx, scene_seq, scene_step_entry, scene_16bit, scene_help]
+def pick_song(s, name):
+    """Select SONG (reads the directory), turn to `name`, let it load."""
+    goto(s, "song_sel")
+    s.frame(60)
+    for i in range(1, s.peek(A.song_cnt) + 1):
+        if bytes(c + 0x20 for c in s.peek(A.song_names + 6 * i, 6)).decode().strip() == name:
+            s.set("song_sel", i); s.frame(90); s.settle_display()
+            return
+    raise SystemExit(f"song {name} not on the disk (docs/songs)")
+
+
+def scene_song(s):
+    """The song player: the SONG menu on the Sequencer page, KING playing."""
+    quiet(s)
+    pick_song(s, "KING")
+    s.consol(start=True); s.frame(3); s.consol(); s.frame(150)
+    save(s, "08_song_player")
+    s.consol(start=True); s.frame(3); s.consol(); s.frame(10)
+    s.set("song_sel", 0); s.frame(4)
+    for i in range(16):
+        s.set("seq_drum", 0, i)
+    s.set("seq_len", 0)
+    load_preset(s, 0)
+
+
+SCENES = [scene_voice, scene_voice_play, scene_fx, scene_seq, scene_step_entry, scene_16bit, scene_help, scene_song]
 
 
 def main(argv):
     want = argv[1:]
-    with Synth(audio=False) as s:
+    with Synth(audio=False, disk=SONGS) as s:
         for sc in SCENES:
             if not want or any(w in sc.__name__ for w in want):
                 sc(s)

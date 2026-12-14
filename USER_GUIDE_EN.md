@@ -27,6 +27,7 @@ keyboard.
   - [5.9 Record a pattern (the sequencer)](#59-record-a-pattern-the-sequencer)
   - [5.10 Add a drum lane to your pattern](#510-add-a-drum-lane-to-your-pattern)
   - [5.11 Save and recall your sounds (presets)](#511-save-and-recall-your-sounds-presets)
+  - [5.12 Play a song and turn the knobs](#512-play-a-song-and-turn-the-knobs)
 - [6. Controls cheat sheet](#6-controls-cheat-sheet)
 - [7. Troubleshooting / FAQ](#7-troubleshooting--faq)
 - [8. Tips](#8-tips)
@@ -72,8 +73,8 @@ up/down past the end of a page and it moves to the next page automatically.
   arpeggiator controls.
 - **Page 2 — FX / Patch:** detune, the high-pass filter, glide, presets, the LFO
   destination and shape, and the pitch envelope.
-- **Page 3 — Sequencer:** tempo (in BPM), drum, rhythm, and the 16-step grid
-  where you build beats.
+- **Page 3 — Sequencer:** tempo (in BPM), drum, rhythm, swing, the 16-step grid
+  where you build beats, and the song player (SONG, BASS — see 5.12).
 
 ---
 
@@ -423,6 +424,47 @@ slots are left as they were. A `SYNTH.PRE` file saved by an older version still
 loads (without a pattern — the one in memory stays); the oldest files' sounds
 come in with LFO DEST = PITCH, LFO SHAPE = TRIANG and PITCH ENV = OFF.
 
+### 5.12 Play a song and turn the knobs
+
+The synth can play a song for you while **you** play the synth. Songs are
+files on your disk (`.SNG`); the demo disk comes with classics.
+
+1. Boot the synth from a disk with songs on it (it needs a DOS — see the
+   README). Go to the **Sequencer page** (press **Tab** until you see the step
+   grid) and select **SONG** in the bottom row (`Shift+G` — unless PRESET is
+   selected: there Shift+G loads presets from disk). The drive spins:
+   the synth reads the list of songs.
+2. Turn **SONG** right to scroll through the names — **KING** is Grieg's
+   *In the Hall of the Mountain King*. Stop on a song and wait a second: it
+   loads (the sound changes to the song's patch). **Return** loads at once.
+3. Press **START**. The tune plays with a bass line, and the King keeps
+   speeding up, like the real thing. Press **START** again to stop.
+
+Now the fun part — **the melody uses your current sound**. While it plays:
+
+- Tab back to the Voice page and change **WAVEFORM** to BUZZ, then GRIT.
+- Turn up **LFO DEPTH** for vibrato, or **PITCH ENV** for a "zap" on every note.
+- Make **RELEASE** long and the notes smear into each other.
+- Change **TEMPO** to speed the song up or slow it down, **OCTAVE** to move
+  the melody.
+- Play the keyboard over the top.
+
+**BASS** (next to SONG, shortcut `B`) sets how loud the bass line is; **OFF**
+turns it off.
+
+The demo disk has eight songs: **KING** (Grieg), **TOCCAT** (Bach's *Toccata
+in D minor*, on an organ sound), **AIR** (Bach's *Air*), **TURCA** (Mozart's
+*Rondo alla Turca*), **NACHT** (Mozart's *Eine kleine Nachtmusik*), **NOCTUR**
+(Chopin's *Nocturne* Op. 9 No. 2), **SPRING** and **WINTER** (Vivaldi). Each
+brings its own sound — and then it's yours to change.
+
+If SONG shows **NODISK**, the synth found no disk drive (`D:`); **NONE** means
+the disk has no songs. Changed the disk? Turn SONG to **OFF** and press
+**Return** to read the list again.
+
+**Your own songs.** A MIDI file can be turned into a song file on a PC (see
+the README, "MIDI song player"); copy it to the disk and it appears in the list.
+
 ---
 
 ## 6. Controls cheat sheet
@@ -446,7 +488,11 @@ come in with LFO DEST = PITCH, LFO SHAPE = TRIANG and PITCH ENV = OFF.
 - A control's **underlined letter** jumps straight to it (Shift+letter for the
   ones whose letter is also drawn inverse), e.g. `V`→VOLUME, `C`→CLOCK,
   `A`→ARPEGGIO, `H`→HP FILTER, `F`→LFO DEST, `Shift+W`→WAVEFORM,
-  `Shift+T`→TEMPO, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING
+  `Shift+T`→TEMPO, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING,
+  `Shift+G`→SONG, `B`→BASS (while PRESET is selected, Shift+G loads presets
+  from disk instead)
+- **Return** on **SONG** — load the song shown; at OFF, read the disk's song
+  list again
 
 **Joystick (port 1)**
 - Up / Down — select a control (the highlight moves; pages flip automatically)
@@ -468,8 +514,8 @@ come in with LFO DEST = PITCH, LFO SHAPE = TRIANG and PITCH ENV = OFF.
   DECAY, SUSTAIN, RELEASE, ARPEGGIO, ARP MODE
 - Page 2 — FX / Patch: DETUNE, HP FILTER, GLIDE, PRESET, LFO DEST, LFO SHAPE,
   PITCH ENV
-- Page 3 — Sequencer: TEMPO, DRUM, RHYTHM, SWING (+ the step grid: notes and
-  drum lane)
+- Page 3 — Sequencer: TEMPO, DRUM, RHYTHM, SWING, SONG, BASS (+ the step grid:
+  notes and drum lane)
 
 ---
 

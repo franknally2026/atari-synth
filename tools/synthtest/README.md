@@ -36,7 +36,7 @@ python3 -m tools.synthtest.run --no-audio  # skip PCM capture (timeline only)
 Assembles a test-only binary, `synth_emu.xex` + `synth_emu.lst`
 (`mads synth.asm -d:EMU_KBD_IRQ=1`, i.e. with the keyboard IRQ enabled, which
 AltirraSDL's cooked-key injection needs — the shipping `synth.xex` keeps
-`IRQEN`=0), boots it once under headless AltirraSDL, runs every scenario (195),
+`IRQEN`=0), boots it once under headless AltirraSDL, runs every scenario (206),
 prints a grouped PASS/FAIL summary, exits non-zero on any failure. WAVs land in
 `shots/audio/`, screenshots in `shots/` (generated, ignored by git).
 
@@ -76,6 +76,7 @@ checks on the shipping `synth.xex`). The GitHub Actions workflow
 | `scenarios/review2.py` | second deep review: allocator never steals a held voice, diagonal, drum peak, SELECT+RHYTHM, release onset, Backspace after 16 steps, CLEAR head, key indicator, focused strike, unison-safe dodge, 15 KHZ table, zero frame overruns, 384-combo mode matrix |
 | `scenarios/review3.py` | third deep review (re-boots first): boot defaults + step entry from boot through the console keys, a held note leaves a channel HP FILTER / DRUM takes, one writer per channel, play-head wrap, overrun costs no tick, pitch tables vs equal temperament, dead-divider bitmaps, DECAY timing |
 | `scenarios/features.py` | F1–F16 (F11 SWING, F12 accents, F13 TRANSPOSE, F14 colour: DLI bands, title gradient, key light, beat pulse, F15 help page, F16 older / damaged disk files; see TESTING.md), registered last (after review3): TEMPO as a BPM clock, one-bar count-in + metronome clicks, nearest-step recording, the drum lane (note + drum on one step; old `$FD` steps still play), the three drum sounds (1 snare / 4 kick / 8 hat), LFO SHAPE + LFO DEST, PITCH ENV, `<` / `>` octave keys + the NOTE field, envelope picture + focus bar waiting for its label, a `SYN1` file loading into the 21-param bank. (The paddle knob can't be driven through the bridge — it is covered by `tools/offline/check.py`.) |
+| `scenarios/song.py` | the MIDI song player (registered last): SONG / BASS on the Sequencer page and the patch + groove a song brings, BASS OFF frees its channel, drums play along with the note lane silent, lead A4 + bass C3 at their pitches in 15 KHZ and 16-BIT, `D:SONG.SNG` written by `tools/midi2song.py` loaded with Return in a private emulator (host device as `D:`), and the `ERROR` path with no `D:` |
 | `fuzz.py` | standalone chaos fuzzer with per-frame invariants (`python3 -m tools.synthtest.fuzz --seed N --steps N`) |
 
 ## Adding a test

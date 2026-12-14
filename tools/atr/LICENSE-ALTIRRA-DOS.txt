@@ -1,0 +1,11 @@
+tools/atr/dos.sys is Altirra DOS, assembled with MADS from the Altirra source
+(src/Kernel/source/Additions/dos.s, from the AltirraSDL tree), unmodified.
+It is placed on the synth's disk image (synth.atr) as DOS.SYS.
+
+Altirra DOS - Kernel
+Copyright (C) 2014-2017 Avery Lee, All Rights Reserved.
+
+Copying and distribution of this file, with or without modification,
+are permitted in any medium without royalty provided the copyright
+notice and this notice are preserved.  This file is offered as-is,
+without any warranty.

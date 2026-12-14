@@ -281,6 +281,8 @@ def panel_value_cells_isolated(s, rep):
     rep.section("UI: knob value cells are isolated (no cross-param bleed)")
     special = {0, 2, 3, 15, 16, 17, A.PG2BASE}   # WAVE icons, OCT widget, named values (CLOCK,
                                                 # LFO DEST/SHAPE), PRESET name, TEMPO (BPM)
+    pk = s.label_addr("p_kind")                 # + every other non-knob widget (SONG's name)
+    special |= {i for i in range(A.NPARAM) if s.peek(pk + i) != A.K_KNOB}
     pnm = s.label_addr("p_numcol"); psc = s.label_addr("p_scan")
     knobs = [i for i in range(A.NPARAM) if i not in special]
     saved = {i: s.get(PARAM_VARS[i]) for i in knobs}

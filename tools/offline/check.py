@@ -586,9 +586,15 @@ def fuzz(seed, nfr, display=False):
     ok = bytearray(65536)
     for a, b in ((0xCB, 0xD0), (0x100, 0x1FF), (0x600, 0x6FF), (0x4000, 0x5FFF), (0x6000, 0x61D3), (0x6800, 0x68FF),
                  (0x6B00, 0x6FFF), (0xD000, 0xD40F), (0x4D, 0x4D), (0x10, 0x10), (0x200, 0x201),
-                 (0x22F, 0x231), (0x26F, 0x26F), (0x2C0, 0x2C8), (0x2DB, 0x2DB), (0x2F0, 0x2F0)):
+                 (0x22F, 0x231), (0x26F, 0x26F), (0x2C0, 0x2C8), (0x2DB, 0x2DB), (0x2F0, 0x2F0),
+                 (0x340, 0x3BF)):                     # IOCBs (disk menu / presets via CIO)
         for i in range(a, b + 1):
             ok[i] = 1
+    for lab in ("song_wr", "song_rd", "sgd_end"):      # song player: self-modified operands
+        ok[L[lab] + 1] = ok[L[lab] + 2] = 1
+    for i in range(L["song_fname"], 0x9C00):            # song menu + the disk song buffer
+        ok[i] = 1
+    ok[L["param_max"] + 23] = ok[L["param_maxp1"] + 23] = 1     # SONG's range = the menu size
     stray = []
     raw_w = cpu.w
 
@@ -642,7 +648,9 @@ def fuzz(seed, nfr, display=False):
             if (f % 1500) == 1100:
                 m.set("seq_play", 0); m.set("seq_rec", 0); m.set("drum_beat", 0)
         sp0 = cpu.sp
+        ncio = len(m.cio_log)
         m.frame()
+        io = len(m.cio_log) != ncio          # a disk frame: POKEY silenced + IRQEN restored around the I/O
         maxcyc = max(maxcyc, cpu.cycles - m.t0)
         fw = m.frame_writes()
         m.writes.clear()
@@ -650,12 +658,12 @@ def fuzz(seed, nfr, display=False):
         for t, a, v in fw:
             pk[a - 0xD200] = v
             seen[a].add(v)
-            if a > 0xD208 and not (a == 0xD20A or (a == 0xD20F and v == 3)):
+            if a > 0xD208 and not (a == 0xD20A or (a == 0xD20F and v == 3) or (io and a == 0xD20E and v == 0)):
                 err("stray POKEY write", f"{a:04X}={v:02X}")
         if cpu.sp != sp0:
             err("stack drift", f"{sp0:02X}->{cpu.sp:02X}")
         for a, vs in seen.items():
-            if a <= 0xD208 and len(vs) > 1:
+            if a <= 0xD208 and len(vs) > 1 and not io:
                 err("two values in one frame", f"{a:04X} {sorted(vs)}")
         for i in range(NP):
             if mem[paddr[i]] > PMAX[i]:
@@ -679,15 +687,17 @@ def fuzz(seed, nfr, display=False):
                 err(nm + " = 0 (wraps to 255)")
         want = [0x00, 0x01, 0x78][clk]
         hpf, drum = m.get("hpf_cut"), m.get("drum_dec")
+        bch = m.get("bass_ch")
+        ch4clk = not drum and bch != 3        # ch4 clocks ch2's filter (not the drum / bass)
         if clk < 2 and hpf:
-            want |= 4 | (0 if drum else 2)
-            if pk[5] & 15 or (not drum and pk[7] & 15):
+            want |= 4 | (2 if ch4clk else 0)
+            if pk[5] & 15 or (ch4clk and pk[7] & 15):
                 err("HPF clock channel audible")
             cut = (16 - hpf) * 4
             if m.get("lfo_dest") == 2 and m.get("lfo_depth"):
                 lv = m.get("lfo_val")
                 cut = max(1, cut + (lv - 256 if lv > 127 else lv))
-            if pk[4] != cut or (not drum and pk[6] != cut):
+            if pk[4] != cut or (ch4clk and pk[6] != cut):
                 err("HPF clock frequency", f"{pk[4]}/{pk[6]} want {cut}")
         if pk[8] != want:
             err("AUDCTL", f"{pk[8]:02X}!={want:02X}")
@@ -701,7 +711,7 @@ def fuzz(seed, nfr, display=False):
             if held_for == 1:
                 heard = 0
             ch = (2 * hv + 1) if clk == 2 else hv
-            owned = clk < 2 and ((hpf and ch == 2) or ((hpf or drum) and ch == 3))
+            owned = (clk < 2 and ((hpf and ch == 2) or ((hpf or drum) and ch == 3))) or hv == bch
             trem = m.get("lfo_dest") == 1 and m.get("lfo_depth")     # tremolo can dip to 0
             if hv != 0xFF and m.get("voice_level", hv) and ((pk[2 * ch + 1] & 15) or trem) and not owned:
                 heard += 1
@@ -720,6 +730,210 @@ def fuzz(seed, nfr, display=False):
     return errs, first, maxcyc
 
 
+SONGS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "docs", "songs")
+
+
+def _sng(name):
+    return open(os.path.join(SONGS, name), "rb").read()
+
+
+def _song_decode(data):
+    """(lead, bass, first tempo) from a .SNG file: [(tick, note or None)]."""
+    s = data[4 + 44:]
+    t, lead, bass, tempo, i = 0, [], [], None, 0
+    while i < len(s):
+        b = s[i]; i += 1
+        if b <= 0x40:
+            lead.append((t, b))
+        elif 0x80 <= b <= 0xC0:
+            bass.append((t, b - 0x80))
+        elif b == 0xC1:
+            lead.append((t, None))
+        elif b == 0xC2:
+            bass.append((t, None))
+        elif b == 0xC3:
+            tempo = s[i] if tempo is None else tempo; i += 1
+        elif 0xE0 <= b <= 0xFD:
+            t += b - 0xDF
+        elif b == 0xFE:
+            t += s[i]; i += 1
+        elif b == 0xFF:
+            break
+    return lead, bass, tempo
+
+
+def _inject(m, data):
+    """Put a song in song_buf as if song_load had read it (menu entry 1)."""
+    buf = m.L["song_buf"]
+    for i, b in enumerate(data):
+        m.cpu.mem[buf + i] = b
+    m.cpu.mem[buf + len(data)] = 0xFF
+    m.set("song_cnt", 1); m.set("song_sel", 1); m.set("song_prevsel", 1)
+    m.set("song_ld", 1); m.set("song_new", 1)
+    m.frame(3)
+
+
+def _song_run(m, frames, start=True):
+    """Press START (unless start=False) and play `frames` frames; return lead
+    onsets [(frame, note)] and bass onsets."""
+    lead, bass = [], []
+    pv = pn = pb = None
+    for i in range(frames):
+        if start:
+            m.consol = 1 if i < 2 else 0
+        m.frame()
+        v = m.get("seq_voice")
+        if v != 0xFF:
+            n = m.get("voice_note", v)
+            if v != pv or n != pn:
+                lead.append((m.nframe, n))
+            pn = n
+        pv = v
+        bl, bn = m.get("bass_lvl"), m.get("bass_note")
+        if m.get("bass_gate") and bl == m.get("bass_vol") and (pb is None or pb != (bn, bl)):
+            bass.append((m.nframe, bn))
+        pb = (bn, bl)
+    return lead, bass
+
+
+def _names(m, n):
+    return [bytes(m.get("song_names", 6 * i + j) + 0x20 for j in range(6)).decode() for i in range(n)]
+
+
+def song_player():
+    print("[song player: SONG / BASS, lead on the voice engine, bass on its own channel]")
+    toc, king = _sng("TOCCATA.SNG"), _sng("KING.SNG")
+    m = new()
+    _inject(m, toc)
+    lead, bass, tempo = _song_decode(toc)
+    check("a loaded song applies its patch (CLOCK 16-BIT, TEMPO, organ envelope)",
+          m.get("clock15") == 2 and m.get("tempo") == tempo and m.get("sus_level") == 13,
+          f"clk {m.get('clock15')} tempo {m.get('tempo')} sus {m.get('sus_level')}")
+    check("no groove in this song: the empty pattern stays empty", m.get("seq_len") == 0)
+    check("16-BIT: the bass takes the second pair, the lead the first",
+          m.get("bass_ch") == 1 and m.get("alim") == 1, f"bass_ch {m.get('bass_ch')} alim {m.get('alim')}")
+    got, gotb = _song_run(m, 1100)
+    want = [n for t, n in lead if n is not None]
+    gn = [n for f, n in got]
+    k = min(len(gn), 40)
+    check("lead notes play in score order", k >= 30 and gn[:k] == want[:k], f"{gn[:12]} want {want[:12]}")
+    ticks = [t for t, n in lead if n is not None]
+    fpt = 750 / m.get("bpm_tab", tempo) / 4              # frames per tick
+    f0 = got[0][0]
+    off = [abs((f - f0) - (ticks[i] - ticks[0]) * fpt) for i, (f, n) in enumerate(got[:k])]
+    check("lead onsets land on the score's ticks (within a frame)", max(off) <= 1.01, f"worst {max(off):.2f} frames")
+    wb = []
+    for t, n in bass:
+        if n is not None and (not wb or wb[-1] != n):
+            wb.append(n)
+    gb = []
+    for f, n in gotb:
+        if not gb or gb[-1] != n:
+            gb.append(n)
+    kb = min(len(gb), 20)
+    check("bass notes play in score order", kb >= 10 and gb[:kb] == wb[:kb], f"{gb[:10]} want {wb[:10]}")
+    pk = {}
+    for f in range(m.nframe - 30, m.nframe + 1):
+        for _, a, v in m.frame_writes(f):
+            pk[a] = v
+    bn = m.get("bass_note")
+    check("bass pair: AUDF3/AUDF4 = the 16-bit divider, SQUARE at the bass level on ch4",
+          (pk.get(0xD204), pk.get(0xD206)) == (m.get("chrom16_lo", bn), m.get("chrom16_hi", bn))
+          and pk.get(0xD207) == (0xA0 | m.get("bass_lvl")) and not (pk.get(0xD205, 0) & 15),
+          f"AUDF3/4 {pk.get(0xD204)}/{pk.get(0xD206)} want {m.get('chrom16_lo', bn)}/{m.get('chrom16_hi', bn)}")
+    _start(m); m.frame(150)                          # (the organ release is ~90 frames)
+    check("START stops it: lead released, bass gate off, all quiet",
+          m.get("seq_voice") == 0xFF and not m.get("bass_gate")
+          and not any(m.get("voice_level", i) for i in range(4)) and not m.get("bass_lvl"))
+
+    # every clock / DRUM / HP FILTER combination: one writer per register a frame
+    bad = {}
+    for clk in (0, 1, 2):
+        for drum in (0, 6):
+            for hpf in (0, 6):
+                for bv in (0, 10):
+                    m = new(); _inject(m, king)
+                    m.set("clock15", clk); m.set("drum_dec", drum); m.set("hpf_cut", hpf); m.set("bass_vol", bv)
+                    m.frame(3); _start(m); f0 = m.nframe; m.frame(250)
+                    c = conflicts(m, f0, m.nframe)
+                    want_ch = 0xFF if (not bv or (clk < 2 and hpf and drum)) else \
+                        (1 if clk == 2 else 3 if hpf else 2 if drum else 3)
+                    if c or m.get("bass_ch") != want_ch:
+                        bad[f"clk{clk} drum{drum} hpf{hpf} bass{bv}"] = c or f"bass_ch {m.get('bass_ch')} want {want_ch}"
+    check("24 mode combinations: bass channel as designed, no register written twice a frame", not bad,
+          str(list(bad.items())[:2]))
+
+    m = new(); _inject(m, king)
+    check("KING in 16-BIT: the converter dropped its drums (no groove, DRUM off)",
+          m.get("seq_len") == 0 and m.get("drum_dec") == 0 and m.get("clock15") == 2)
+    m.set("octave", 1)
+    got, _ = _song_run(m, 200)
+    lead, _, _ = _song_decode(king)
+    w = [n for t, n in lead if n is not None][:6]
+    fold = [(n - 12) if n >= 12 else n for n in w]
+    check("OCTAVE -1 moves the lead down an octave (folded at the bottom)",
+          [n for f, n in got[:6]] == fold, f"{[n for f, n in got[:6]]} want {fold}")
+
+    hdr = list(b"SNG1") + list(b"QUIET ") + [0, 10, 2, 0, 8, 0, 0, 2, 8, 3, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0] + [0] * 17
+    m = new()
+    m.set("seq_len", 4)
+    for i in range(4):
+        m.set("seq_notes", i * 2, i)
+    _inject(m, bytes(hdr + [0xFE, 250, 0xFE, 250, 0xFF])); _start(m)
+    sv = set()
+    for _ in range(120):
+        m.frame(); sv.add(m.get("seq_voice"))
+    check("with a song loaded the pattern's note lane is silent", sv == {0xFF}, str(sv))
+    m = new(); _inject(m, bytes(hdr + [0x10, 0x90] * 200 + [0xFF])); _start(m)
+    mx = 0
+    for _ in range(100):
+        c0 = m.cpu.cycles; m.frame(); mx = max(mx, m.cpu.cycles - c0)
+    check("a song without waits can't hang a frame (32 events a tick at most)", mx < 20000, f"max {mx} cycles")
+    m = new(); _inject(m, toc)
+    tap_console(m, 2)
+    early = []
+    while m.get("seq_cnt") or m.get("seq_first"):
+        m.frame()
+        if m.get("seq_voice") != 0xFF and (m.get("seq_cnt") or m.get("seq_first")):
+            early.append(m.nframe)
+        if m.nframe > 2000:
+            break
+    m.frame(2)
+    check("the song waits for the count-in and starts with step 0",
+          not early and m.get("seq_voice") != 0xFF, f"early {early[:3]} seq_voice {m.get('seq_voice')}")
+
+    print("[song menu: the directory of D:*.SNG, the knob, loading (a fake D: device)]")
+    m = new()
+    m.disk = {"KING.SNG": king, "TOCCATA.SNG": toc, "SYNTH.PRE": b"x" * 122, "BROKEN.SNG": b"NOPE" + b"\0" * 60}
+    m.set("cur_param", m.L["SONG_IDX"] if "SONG_IDX" in m.L else 23); m.frame(5)
+    check("selecting SONG reads the directory: only the .SNG files, OFF first",
+          m.get("song_cnt") == 3 and _names(m, 4) == ["OFF   ", "BROKEN", "KING  ", "TOCCAT"],
+          f"{m.get('song_cnt')} {_names(m, 4)}")
+    check("the knob's range follows the menu (0..3)", m.get("param_max", 23) == 3 and m.get("param_maxp1", 23) == 4)
+    m.set("song_sel", 2); n0 = len(m.cio_log); m.frame(30)
+    check("turning the knob does not load at once", len(m.cio_log) == n0 and m.get("song_ld") == 0)
+    m.frame(30)
+    check("... it loads once the knob has rested: KING.SNG, its patch applied",
+          m.get("song_ld") == 2 and m.get("song_base_hi") and m.get("clock15") == 2, f"ld {m.get('song_ld')}")
+    m.set("song_sel", 3); m.frame(3)
+    m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)            # Return: load now
+    check("Return loads the song shown at once (TOCCAT)", m.get("song_ld") == 3 and m.get("tempo") == _song_decode(toc)[2])
+    m.set("song_sel", 1); m.frame(60)
+    check("a file that is not a song: ERROR in the menu, no song",
+          _names(m, 2)[1] == "ERROR " and m.get("song_base_hi") == 0 and m.get("song_ld") == 0, f"{_names(m, 2)}")
+    m.set("song_sel", 0); m.frame(3)
+    check("OFF: no song (the note lane plays again)", m.get("song_base_hi") == 0)
+    m.disk = {"KING.SNG": king}
+    m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)            # Return at OFF: read again
+    check("Return at OFF reads the directory again (a new disk)", m.get("song_cnt") == 1 and _names(m, 2) == ["OFF   ", "KING  "])
+    m.disk = {}
+    m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)
+    check("a disk without songs: NONE", m.get("song_cnt") == 0 and _names(m, 1) == ["NONE  "])
+    m = new(); m.set("cur_param", 23); m.frame(5)
+    check("no D: at all: NODISK, nothing to pick", m.get("song_cnt") == 0 and _names(m, 1) == ["NODISK"]
+          and m.get("param_max", 23) == 0)
+
+
 def main(argv):
     seeds = int(argv[argv.index("--seeds") + 1]) if "--seeds" in argv else 3
     frames = int(argv[argv.index("--frames") + 1]) if "--frames" in argv else 6000
@@ -734,6 +948,7 @@ def main(argv):
     help_page()
     ntsc()
     disk_pattern()
+    song_player()
     print(f"[chaos fuzz: {seeds} seeds x {frames} frames, engine only; 1 seed with the display code]")
     for sd in range(1, seeds + 1):
         errs, first, mc = fuzz(sd, frames)

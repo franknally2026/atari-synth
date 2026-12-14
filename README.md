@@ -31,7 +31,7 @@ by softsynths like Surge XT: a tiny subset, running on real hardware.
 4. [Quick start](#quick-start)
 5. [Controls at a glance](#controls-at-a-glance)
 6. [Playing notes](#playing-notes)
-7. [The control panel](#the-control-panel) — the 3 pages and all 23 parameters
+7. [The control panel](#the-control-panel) — the 3 pages and all 25 parameters
 8. [Features in depth](#features-in-depth) — what each does and how to use it
 9. [Recipes](#recipes) — building specific sounds
 10. [How it works](#how-it-works) — architecture, POKEY, timing, memory
@@ -66,12 +66,18 @@ by softsynths like Surge XT: a tiny subset, running on real hardware.
   bar that pulses on the beat, a moving playhead, a highlighted focus bar).
 - **Many ways to drive it.** Joystick, arrow keys, one-letter shortcuts to any
   parameter, a **paddle as a real knob**, and a built-in **help page**.
+- **A MIDI song player.** Pick a song from a menu of the songs on your disk
+  (classics such as Grieg's *In the Hall of the Mountain King* and Bach's
+  *Toccata in D minor* come ready to play); any MIDI file can be converted on
+  the PC, with a check that its notes stay in tune on POKEY. The melody plays
+  through your current patch, so **you turn the knobs while the song plays**
+  and hear the change at once; a separate bass part plays along.
 - **Keep your work.** Four patch presets (INIT / PAD / LEAD / ARP) and a disk
   file that stores all four sounds **and** your pattern.
 - **Verified on real hardware and by ear.** Developed against a real PAL Atari
   as well as the emulator; tested by a headless harness that records the
-  emulator's audio and measures pitch, timing and timbre (195 scenarios), plus
-  81 emulator-free checks on every build. NTSC machines are detected and
+  emulator's audio and measures pitch, timing and timbre (206 scenarios), plus
+  95 emulator-free checks on every build. NTSC machines are detected and
   compensated for (checked in simulation so far).
 
 ---
@@ -171,6 +177,10 @@ Click one to open it on GitHub, or download it.
 | [**Four waveforms**](docs/media/04_waveforms.mp4) | The same phrase on SQUARE, GRIT, BUZZ and NOISE — POKEY's four timbres. | INIT, `CLOCK` 15 KHZ |
 | [**Unison detune**](docs/media/05_detune_16bit.mp4) | A held note dry, then with `DETUNE` 6 and 12: the two voices beat into a chorus. | `CLOCK` 16-BIT |
 | [**Sequencer beat**](docs/media/06_sequencer_beat.mp4) | A 16-step riff with kick / snare / hat and accents; then `SWING` 10, then transposed up a fourth and a fifth and back. | 120 BPM, `DRUM` 8 |
+| [**Song: In the Hall of the Mountain King**](docs/media/07_song_mountain_king.mp4) | The [song player](#midi-song-player) with Grieg's whole piece from the disk: melody + bass, speeding up from 100 to 200 BPM. | `SONG` KING, 16-BIT |
+| [**Song: Toccata in D minor**](docs/media/08_song_toccata.mp4) | Bach's opening, mordents and all, on an organ patch. | `SONG` TOCCAT, 16-BIT |
+| [**Turning the knobs while it plays**](docs/media/09_song_experiment.mp4) | The Mountain King while the knobs move: BUZZ, vibrato, GRIT, a pitch envelope, a long release, the lead an octave down, the bass off and on, 200 BPM. | `SONG` KING |
+| [**More songs (medley)**](docs/media/10_song_medley.mp4) | About 15 s each of Bach's *Air*, Mozart's *Rondo alla Turca* and *Eine kleine Nachtmusik*, Chopin's *Nocturne* Op. 9 No. 2, and Vivaldi's *Spring* and *Winter*. | the demo disk, 16-BIT |
 
 The videos are made by `python3 -m tools.readme_audio` (see
 [Files & development](#files--development)).
@@ -179,11 +189,13 @@ The videos are made by `python3 -m tools.readme_audio` (see
 
 ## Quick start
 
-**Just run it.** `synth.xex` is committed, so all you need is an Atari
-XL/XE with 64 KB (real or emulated) in **PAL** mode: load the file from DOS, or open
-it in an emulator (Altirra, or `atari800 -pal synth.xex`). Plug a joystick into
-port 1, or use the arrow keys. Boot it from DOS 2.5 (or another DOS with a
-`D:` handler) if you want to save presets and patterns to disk.
+**Just run it.** Boot the disk image **`synth.atr`** on an Atari XL/XE with
+64 KB (real or emulated) in **PAL** mode — in an emulator, open it in Altirra
+or run `atari800 -pal synth.atr`. It boots straight into the synth (Altirra DOS
+with the synth as `AUTORUN.SYS`), with the [demo songs](#midi-song-player) on
+the disk and room to save your presets and patterns. Plug a joystick into port
+1, or use the arrow keys. (The bare program `synth.xex` is committed too; load
+it from any DOS with a `D:` handler for disk saving and songs.)
 
 **Build it** from source:
 
@@ -191,6 +203,8 @@ port 1, or use the arrow keys. Boot it from DOS 2.5 (or another DOS with a
 ./build.sh          # assemble -> synth.xex (runs the build-time memory check)
 ./build.sh run      # assemble and launch in atari800 (PAL)
 ./build.sh check    # assemble and run the emulator-free behaviour check
+./build.sh atr      # assemble and build the bootable disk synth.atr
+./build.sh runatr   # ... and boot it in atari800
 ```
 
 Requires `mads` and `atari800` on `PATH`. Source: `synth.asm` plus the include
@@ -222,6 +236,7 @@ bottom. Press `Q`…`P` to play, the joystick or arrows to move around the panel
 | **SELECT** (console) | Sequencer **record** arm (real-time record, keeps the pattern; from stopped it starts with a one-bar count-in; see [Sequencer](#step-sequencer)) |
 | **Shift+`<`** (CLEAR) | Wipe the sequencer pattern (notes and drum lane) |
 | **Space** / **Backspace** | In sequencer step entry only: enter a **rest** step / **delete** the last step |
+| **Return** / **Fire** on `SONG` | Load the song shown now; at OFF, read the disk's song list again (after a disk swap) |
 | **Shift+S** / **Shift+G** | While `PRESET` is selected: **save** / **load** all four preset slots to / from disk (`D:SYNTH.PRE`) |
 | **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing); while record is armed it marks an **accent** instead |
 | **`X`** | Sequencer **TRANSPOSE** mode on / off: while a pattern plays, a piano key re-roots it (see [Sequencer](#step-sequencer)) |
@@ -245,7 +260,8 @@ the opposite video to the rest of the label, so on the focused, already-inverse
 label it shows normal). Examples:
 `V`→VOLUME, `C`→CLOCK, `A`→ARPEGGIO, `D`→DECAY, `G`→GLIDE, `H`→HP FILTER,
 `F`→LFO DEST; `Shift+W`→WAVEFORM, `Shift+R`→RELEASE, `Shift+T`→TEMPO,
-`Shift+D`→DRUM, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING.
+`Shift+D`→DRUM, `Shift+E`→LFO SHAPE, `Shift+I`→PITCH ENV, `Shift+N`→SWING,
+`Shift+G`→SONG, `B`→BASS.
 
 ---
 
@@ -310,8 +326,9 @@ shown in **inverse video** (the focus highlight).
 - **Page 1 — Voice** (params 0–11): oscillator, envelope, vibrato, arpeggiator.
 - **Page 2 — FX / Patch** (params 12–18): detune, filter, glide, preset, LFO
   destination and shape, pitch envelope.
-- **Page 3 — Sequencer / Rhythm** (params 19–22): tempo, drum, rhythm, swing,
-  plus the 16-step grid (note row + drum lane) and transport.
+- **Page 3 — Sequencer / Rhythm** (params 19–24): tempo, drum, rhythm, swing,
+  the song player's `SONG` and `BASS`, plus the 16-step grid (note row + drum
+  lane) and transport.
 
 See [A tour of the screens](#a-tour-of-the-screens) for a picture of each page.
 On screen a few labels are shortened to fit the column (`LFO SHAPE` is drawn
@@ -346,6 +363,8 @@ as `LFO SHAP`).
 | 20 | `DRUM` | 0–15 (0 = off) | 3 | Drum decay / enable |
 | 21 | `RHYTHM` | 0–15 (0 = off) | 3 | Auto drum-machine rate |
 | 22 | `SWING` | OFF, 1–15 | 3 | Off-beat pattern steps come late (not stored in presets) |
+| 23 | `SONG` | OFF + the songs on the disk | 3 | [MIDI song player](#midi-song-player): a menu of `D:*.SNG`; the song loads when the knob rests (or on Return) and applies its patch (not stored in presets) |
+| 24 | `BASS` | 0–15 (0 = OFF) | 3 | Level of the song's bass part (not stored in presets) |
 
 Both arpeggiator controls (`ARPEGGIO`, `ARP MODE`) live on the Voice page; all
 the beat controls (`TEMPO`, `DRUM`, `RHYTHM`, `SWING`) live on the Sequencer page with the
@@ -665,6 +684,88 @@ drums recorded on a later take do not erase notes (melody on one take, drums on
 the next — re-arming keeps what you recorded). Drum hits need `DRUM` > 0 and an
 8-bit clock mode to sound.
 
+### MIDI song player
+
+<p align="center">
+  <img src="docs/img/08_song_player.png" width="560" alt="The Sequencer page with the SONG menu and BASS: KING loaded and playing">
+</p>
+
+The synth can play a song: a **lead** part through the normal voice engine,
+so **every knob shapes it while it plays**, and a **bass** part on a channel of
+its own with a fixed sound (the pattern's drum lane and `RHYTHM` play along in
+the 8-bit clock modes). It lives in a row on the Sequencer page:
+
+- **`SONG`** is a **menu of the songs on the disk** (`D:*.SNG`). The disk's
+  directory is read the first time you select `SONG`; turn the knob to scroll
+  the names (`OFF` first). The song shown **loads once the knob has rested for
+  a second** (or at once on **Return** / fire), and brings its suggested patch
+  (like a preset: clock mode, envelope, tempo) and — only if the pattern is
+  empty — its drum groove. A playing song keeps playing until the next one has
+  loaded. At `OFF`, Return reads the directory again (after a disk swap). The
+  first entry shows `NODISK` without a `D:` device and `NONE` when the disk has
+  no songs; a file that isn't a song shows `ERROR`.
+- **`BASS`** sets the bass level; **OFF** gives its channel back to the lead.
+- **START** plays and stops the song together with the pattern; the song
+  loops. SELECT still arms recording (with a count-in, the song waits and
+  starts with step 0).
+
+While it plays, try `WAVEFORM`, `LFO DEPTH`, `PITCH ENV`, `ATTACK`/`RELEASE`
+on the lead; `TEMPO` changes the song's speed, `OCTAVE` moves the lead, and you
+can play the keyboard over the top. While a song is loaded the pattern's
+**note lane is silent** (the lead uses the sequencer's voice).
+
+**The demo songs** on the disk (`synth.atr`; scores from the Mutopia
+Project, credits and licences in [`docs/songs/README.md`](docs/songs/README.md)):
+
+| Menu | Piece |
+|---|---|
+| `KING` | Grieg, *In the Hall of the Mountain King* — the whole piece, accelerando |
+| `TOCCAT` | Bach, *Toccata in D minor*, BWV 565 — the opening |
+| `AIR` | Bach, *Air* ("on the G string"), BWV 1068 |
+| `TURCA` | Mozart, *Rondo alla Turca*, KV 331 |
+| `NACHT` | Mozart, *Eine kleine Nachtmusik*, KV 525 — 1st movement, exposition |
+| `NOCTUR` | Chopin, *Nocturne* Op. 9 No. 2 |
+| `SPRING` | Vivaldi, *Spring* — 1st movement (Allegro) |
+| `WINTER` | Vivaldi, *Winter* — 2nd movement (Largo) |
+
+They play in **16-BIT** (see below), as melody + bass.
+
+**Channels and tuning.** The bass takes a POKEY channel the way `DRUM` and
+`HP FILTER` do, so the lead has fewer voices: 1 pair in 16-BIT; 3 in the plain
+8-bit modes, 2 with `DRUM` (bass on channel 3, drum on 4), 1 with `HP FILTER`
+(bass on channel 4); with `HP FILTER` **and** `DRUM` the bass is silent. The
+lead is one line (the top note of the MIDI parts it comes from), the bass the
+lowest note of its parts. Songs default to **16-BIT** because it is the only
+mode in tune across the whole range: the 8-bit dividers get coarse high up (in
+15 KHZ, more than half of the Mountain King's melody would be over 25 cents
+off). When one voice must play a fast line, a new note starts from the level
+the previous one still has (no click), so lines join smoothly.
+
+**Your own songs.** `tools/midi2song.py` converts a MIDI file on the PC:
+
+```sh
+python3 tools/midi.py tune.mid                       # list the tracks
+python3 tools/midi2song.py tune.mid --name MYTUNE --lead 1 --bass 2 --sng MYTUNE.SNG
+```
+
+`--lead` / `--bass` choose the MIDI tracks (several, comma-separated);
+`--from` / `--to` cut an excerpt (in quarter notes); `--transpose`,
+`--tempo BPM`, `--ramp 100:180` (an accelerando) and `--patch` / `--groove`
+(the suggested sound and drum lane) are optional. The converter is also a
+**clash detector**: it reports, for each clock mode, how far the notes land
+from true pitch and where lead and bass are mistuned against each other; the
+lead must fit (or it refuses, with a hint), while the bass and drums are
+dropped — with the reason — if they would be out of tune, clash or have no
+channel (`--clock auto` lets it pick an 8-bit clock when the lead stays in tune
+there). It then **articulates** the lines for the patch's envelope: a note ends
+early enough for its release to die away before the next note on its voice,
+and `RELEASE` / `ATTACK` are lowered in the suggested patch when the music is
+too fast for them. Copy the `.SNG` file to the disk (its name, up to 8
+characters, is what the menu shows, cut to 6). Up to about 5.7 KB of song fits
+(roughly 2,000 notes). The format and the design are in
+[`docs/MIDI_PLAYER.md`](docs/MIDI_PLAYER.md); `tools/build_songs.sh` rebuilds
+the demo songs from their scores.
+
 ### Presets (`PRESET`)
 
 Four patch slots, seeded with factory patches (INIT / PAD / LEAD / ARP) at boot.
@@ -714,7 +815,7 @@ clamped to its parameter's range, and an invalid pattern step is loaded as a res
 - **Hint line** (just above the keyboard) — context keys: `TAB=NEXT PAGE   OPTION=HOLD`
   by default, `START=PLAY SEL=REC X=XPOSE SH+<=CLEAR` on the Sequencer page,
   `SPACE=REST  BKSP=UNDO  OPTION=ACCENT` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
-  on PRESET.
+  on PRESET, `START=PLAY  RETURN=LOAD/READ DISK` on SONG.
 - **Help page** — **HELP** (XL/XE) or **`?`** replaces the panel with a list of
   every key; any key (other than the arrows) goes back to the panel. A playing
   pattern keeps playing behind it.
@@ -772,7 +873,8 @@ Once per video frame the main loop runs, in order: wait for VBL → PMG tick
 console → read nav-keys (arrows / Tab / Return / Space / Backspace / letter
 shortcuts) → trigger voices → drum-key → input (panel) → paddle tick → preset
 tick → "SAVED" flash tick → **mode sync again** → LFO tick → tempo tick → arp
-tick → sequencer tick → drum-beat tick → **update sound** → drum tick → update
+tick → sequencer tick → song tick → drum-beat tick → **update sound** → drum
+tick → bass tick → update
 display.
 `mode_sync` caps OCTAVE at +0 in the 8-bit clock modes, derives this frame's voice limits (2 voices in 16-bit; how many
 voices a new note may use with DRUM / HP FILTER; unison on/off) and silences all
@@ -858,9 +960,9 @@ OPTION).
 
 ### Memory map (high level)
 
-- Code + tables: `$2000`–`$3948`
+- Code + tables: `$2000`–`$39A3`
 - Display list + step glyphs + text + pitch tables (`chromatic`, `chrom15`,
-  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FFC`
+  `chrom16_lo/hi`, BUZZ/GRIT dead-divider bitmaps): `$3C00`–`$3FFF` (full)
 - Framebuffer: `$4000`–`$5FFF` (two LMS regions, FB1 `$4000` / FB2 `$5000`)
 - Line-address table: `$6000`–`$617F`
 - Preset bank: `$6180`–`$61D3` (4 × 21 bytes; it used to sit at `$0700`, inside
@@ -872,10 +974,14 @@ OPTION).
   the PM area; the whole page `$6800`–`$68FF` is zeroed at start-up like page 6)
 - PM graphics: `$6800` (PMBASE, single-line; missiles `$6B00`, players 0–3 at
   `$6C00`–`$6FFF` — 0–2 focus bar / playhead, 3 the lit piano key)
-- Feature segment: `$7000`–`$7F61` — tempo clock, sequencer (nearest-step
+- Feature segment: `$7000`–`$7F70` — tempo clock, sequencer (nearest-step
   recording, count-in + metronome, drum lane), drum sounds, LFO shapes /
   destinations, pitch envelope, paddle knob, octave keys, NOTE field, envelope
   picture, BPM / named-value widgets
+- Song segment: `$8000`–`$84E6` — the MIDI song player, the song bass and the
+  song menu (directory read + loader); the menu's names and the disk-song
+  buffer follow up to `$9BFF` (nothing loads at `$9C00` or above: OS screen
+  memory with BASIC on, and the BASIC ROM)
 - Work variables: page 6 (`$0600`–`$06F3`, zeroed at start-up; the LFO phase lives at `$0665`)
 
 `build.sh` runs a build-time memory check (`tools/memcheck.py`) that fails the
@@ -937,6 +1043,10 @@ a 1 KB boundary.
 - **The metronome / count-in click comes from the console speaker** (the
   keyclick speaker / TV audio via GTIA), not POKEY, so it is not part of the
   POKEY mix.
+- **The song player's lead is one line** (the top note of its MIDI parts) and
+  its bass takes a channel; in 16-BIT (the songs' default) there is no drum.
+  With `HP FILTER` + `DRUM` the bass is silent (no channel left). Songs need a
+  `D:` device (a DOS and a disk with `.SNG` files).
 - **No true held chords** from the keyboard (scanned matrix reports one key) —
   use succession + sustain pedal, or the arpeggiator/sequencer.
 - Built for **PAL**. An **NTSC** machine (GTIA's PAL flag, read at start-up) is
@@ -964,7 +1074,7 @@ workflows, and unusual/edge scenarios).
 python3 -m tools.synthtest.run            # run everything
 python3 -m tools.synthtest.run acoustic   # one group
 python3 -m tools.synthtest.run --no-audio # skip PCM capture (timeline only)
-./build.sh check                          # build + emulator-free check (81 checks, ~10 s)
+./build.sh check                          # build + emulator-free check (95 checks, ~10 s)
 ```
 
 See **`tools/synthtest/README.md`** for the full framework documentation.
@@ -975,7 +1085,7 @@ the shipping `synth.xex` keeps POKEY IRQs off. A full run with audio takes
 legacy and no longer maintained; see `TESTING.md`.)
 
 `./build.sh check` also runs `tools/offline/check.py`, which runs the shipping
-`synth.xex` on a built-in 6502 interpreter with no emulator (81 checks,
+`synth.xex` on a built-in 6502 interpreter with no emulator (95 checks,
 including one per feature above and the paddle knob). A GitHub Actions workflow,
 `.github/workflows/ci.yml`, builds MADS, runs `./build.sh check` and checks that
 the committed `synth.xex` matches the source; it has not been run yet.
@@ -1000,6 +1110,18 @@ the committed `synth.xex` matches the source; it has not been run yet.
 - `.github/workflows/ci.yml` — CI: build MADS, `./build.sh check`, committed
   `synth.xex` matches the source (not run yet).
 - `tools/synthtest/` — the test framework (see its README).
+- `src/song.asm` — the song segment (`$8000`).
+- `synth.atr` — the bootable disk (single density, DOS 2.0S format): Altirra
+  DOS as `DOS.SYS`, the synth as `AUTORUN.SYS`, `LICENSE.TXT` and the demo
+  songs; built by `./build.sh atr` with `tools/mkatr.py` (a dependency-free
+  ATR writer / lister: `python3 tools/mkatr.py --list synth.atr`).
+- `tools/atr/` — `dos.sys` (Altirra DOS, assembled unmodified from the Altirra
+  source; permissive licence in `LICENSE-ALTIRRA-DOS.txt`) and the disk's
+  `LICENSE.TXT` text.
+- `tools/midi2song.py` (MIDI → song, with the clash detector and the
+  articulation) and `tools/midi.py` (a dependency-free MIDI reader);
+  `tools/build_songs.sh` rebuilds the demo songs `docs/songs/*.SNG` from the
+  scores next to them.
 - `tools/readme_shots.py` — regenerates the README screenshots in `docs/img/`
   (`python3 -m tools.readme_shots [scene…]`; same emulator setup as the test
   framework).

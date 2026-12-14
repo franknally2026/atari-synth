@@ -606,6 +606,11 @@ hu_n0
         lda #2
         jmp hu_have
 hu_n1
+        cmp #SONG_IDX           ; SONG -> play / disk-load tip
+        bne hu_n1b
+        lda #5
+        jmp hu_have
+hu_n1b
         jsr seq_is_stepentry    ; step entry (armed + stopped) -> editing keys
         bne hu_nse
         lda #3

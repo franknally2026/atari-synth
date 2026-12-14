@@ -16,8 +16,8 @@ import shutil
 import subprocess
 import sys
 
-from tools.synthtest.harness import Synth, A, SHOTS
-from tools.readme_shots import quiet, goto, load_preset, load_riff
+from tools.synthtest.harness import Synth, A, P, SHOTS
+from tools.readme_shots import quiet, goto, load_preset, load_riff, pick_song, SONGS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.abspath(os.path.join(HERE, "..", "docs", "media"))
@@ -178,13 +178,106 @@ def demo_beat(s):
     s.set("swing", 0); s.set("dec", 2); s.set("sus", 8); s.set("rel", 3)
 
 
-DEMOS = [demo_pad, demo_lead, demo_arp, demo_waves, demo_detune, demo_beat]
+# -- the song player (src/song.asm) -------------------------------------------
+
+def song_frames(s):
+    """Frames one pass of the loaded song lasts, from its stream and tempo events."""
+    a = A.song_buf + 4 + 44
+    bpm = lambda i: s.peek(A.bpm_tab + i)
+    tempo, ticks_f, t = s.get("tempo"), 0.0, 0
+    while True:
+        b = s.peek(a); a += 1
+        if b == 0xC3:
+            tempo = s.peek(a); a += 1
+        elif 0xE0 <= b <= 0xFD:
+            ticks_f += (b - 0xDF) * 750 / bpm(tempo) / 4
+        elif b == 0xFE:
+            ticks_f += s.peek(a) * 750 / bpm(tempo) / 4; a += 1
+        elif b == 0xFF:
+            return int(ticks_f) + 2
+
+
+def start_stop(s, t):
+    s.consol(start=True); t.run(2); s.consol(); t.run(1)
+
+
+def song_take(s, song, name, body, tail=60):
+    quiet(s)
+    pick_song(s, song)
+
+    def run(t):
+        start_stop(s, t)
+        body(t)
+        start_stop(s, t)
+    record(s, name, run, tail=tail)
+    s.set("song_sel", 0); s.frame(4)
+    for i in range(16):
+        s.set("seq_drum", 0, i)
+    s.set("seq_len", 0)
+    load_preset(s, 0)
+
+
+def song_king(s):
+    """Grieg, In the Hall of the Mountain King: the whole piece, accelerando."""
+    song_take(s, "KING", "07_song_mountain_king", lambda t: t.run(song_frames(s)))
+
+
+def song_bach(s):
+    """Bach, Toccata in D minor: the opening, on the organ patch."""
+    song_take(s, "TOCCAT", "08_song_toccata", lambda t: t.run(song_frames(s)), tail=90)
+
+
+def song_knobs(s):
+    """The Mountain King playing while the knobs are turned: every change acts
+    on the lead at once (the bass keeps its own sound)."""
+    def turn(t, param, value, frames):
+        s.poke(A.cur_param, P(param)); t.run(4)
+        s.set(param, value); t.run(frames)
+
+    def body(t):
+        t.run(220)                                   # as written
+        turn(t, "wave", 2, 200)                      # BUZZ
+        turn(t, "lfod", 6, 200)                      # vibrato
+        turn(t, "wave", 1, 150)                      # GRIT
+        turn(t, "pitch_env", 6, 200)                 # zap at each note
+        turn(t, "wave", 0, 10); turn(t, "pitch_env", 0, 10)
+        turn(t, "rel", 8, 220)                       # long release: the notes smear
+        turn(t, "octave", 1, 200)                    # lead an octave down
+        turn(t, "bass_vol", 0, 160)                  # bass off: the lead alone
+        turn(t, "bass_vol", 12, 10); turn(t, "tempo", 15, 200)   # 200 BPM
+    song_take(s, "KING", "09_song_experiment", body)
+
+
+MEDLEY = [("AIR", 750), ("TURCA", 700), ("NACHT", 700), ("NOCTUR", 800), ("SPRING", 700), ("WINTER", 800)]
+
+
+def song_medley(s):
+    """About 15 s of each of the newer demo songs, recorded one by one (the disk
+    pause while a song loads stays out of the video), then joined."""
+    parts = []
+    for song, frames in MEDLEY:
+        song_take(s, song, f"_medley_{song}", lambda t, f=frames: t.run(f), tail=30)
+        parts.append(os.path.join(OUT, f"_medley_{song}.mp4"))
+    lst = os.path.join(TMP, "medley.txt")
+    os.makedirs(TMP, exist_ok=True)
+    with open(lst, "w") as f:
+        f.writelines(f"file '{p}'\n" for p in parts)
+    out = os.path.join(OUT, "10_song_medley.mp4")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
+                    "-c", "copy", "-movflags", "+faststart", out], check=True)
+    for p in parts:
+        os.remove(p)
+    print("wrote", os.path.relpath(out))
+
+
+DEMOS = [demo_pad, demo_lead, demo_arp, demo_waves, demo_detune, demo_beat,
+         song_king, song_bach, song_knobs, song_medley]
 
 
 
 def main(argv):
     want = argv[1:]
-    with Synth() as s:
+    with Synth(disk=SONGS) as s:
         if not s.audio_available():
             sys.exit("this AltirraSDL build has no AUDIO_RECORD")
         for d in DEMOS:

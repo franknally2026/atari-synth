@@ -14,6 +14,7 @@ CK_ACC  = 60            ; accented click (step 0 / first count-in beat): ~2.9 kH
 
 ; one-time setup (after hi_init)
 feat_init
+        jsr song_init
         lda PADDL0              ; paddle: start from where the knob is, so the
         sta pad_last            ; first frame doesn't move a param
         lda #$FF
@@ -549,6 +550,8 @@ sq_noclk
         jsr drum_hit_id
         ldx seq_pos
 sq_nolane
+        ldy song_base_hi        ; a SONG is selected: its lead owns the sequencer's
+        bne sq_nostep           ; voice, the note lane is silent (drums still play)
         lda seq_notes,x
         cmp #$FE                ; TIE -> the held note rings on
         beq sq_nostep
@@ -1312,6 +1315,9 @@ name_ptr
         cpx #LFODEST_IDX
         beq np_have
         iny
+        cpx #SONG_IDX
+        bne np_have
+        iny
 np_have
         clc
         adc names_lo,y
@@ -1320,8 +1326,8 @@ np_have
         adc #0
         sta srcptr+1
         rts
-names_lo   .byte <clock_names,<dest_names,<shape_names
-names_hi   .byte >clock_names,>dest_names,>shape_names
+names_lo   .byte <clock_names,<dest_names,<shape_names,<song_names
+names_hi   .byte >clock_names,>dest_names,>shape_names,>song_names
 dest_names
         .byte "PITCH ","VOLUME","FILTER"
 shape_names
