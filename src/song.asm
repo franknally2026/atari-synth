@@ -428,6 +428,7 @@ bass_sync
         lda clock15
         cmp #2
         beq bs_16
+        bcs bs_none             ; MIXED: no bass (an 8-bit bass can't be in tune)
         lda hpf_cut
         beq bs_plain
         lda drum_dec

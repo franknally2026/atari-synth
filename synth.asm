@@ -269,26 +269,30 @@ mode_sync
         ; a CLOCK change away from 16-BIT. The high octaves stay in 16-BIT.
         lda clock15
         cmp #2
-        beq ms_octok
+        bcs ms_octok            ; 16-BIT and MIXED: the lead is a 16-bit pair
         lda octave
         cmp #OCT8MAX+1
         bcc ms_octok
         lda #OCT8MAX
         sta octave
 ms_octok
-        ; voice count: 16-bit mode (clock 2) uses 2 voices, else 4
+        ; voice count: 8-bit modes 4 voices; 16-BIT 2 (channel pairs); MIXED 1 (the
+        ; 16-bit pair ch1+2 -- channel 3 is idle and channel 4 the drum's)
         ldx #4
         lda clock15
         cmp #2
-        bne ms_vl
+        bcc ms_vl
         ldx #2
+        cmp #3
+        bne ms_vl
+        ldx #1
 ms_vl
         stx vlimit
         ; allocator limit: which voices a NEW note may take. Channels 3/4 double as
         ; the HP-filter clocks and channel 4 as the drum, so a melody note there
         ; would be silenced or stomped. (16-bit: both pairs are voices; FX inert.)
-        cpx #2
-        beq ms_alim             ; 16-bit -> alim = 2
+        cpx #3
+        bcc ms_alim             ; 16-BIT -> alim = 2, MIXED -> 1
         ldx #4
         lda drum_dec
         beq ms_nodrum

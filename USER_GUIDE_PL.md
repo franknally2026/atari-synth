@@ -241,6 +241,10 @@ CLOCK jest ustawiony na 16-BIT, ich etykiety są **przekreślone**. (LFO, PITCH 
 i DETUNE nadal działają.) Wróć do **NORMAL**, by mieć jaśniejsze, 4-głosowe brzmienie
 domyślne.
 
+**Chcesz też perkusję?** Przestaw CLOCK o krok dalej, na **MIXED**: zostaje jeden
+idealnie nastrojony głos 16-bitowy, a **DRUM** i **RHYTHM** znów działają
+(przekreślone są tylko HP FILTER i GLIDE). Gra jeden dźwięk naraz.
+
 ### 5.5 Solo z glissandem (portamento)
 
 **Portamento** sprawia, że każdy nowy dźwięk *zsuwa się* z poprzedniego.
@@ -470,6 +474,11 @@ A teraz najlepsze — **melodia gra Twoim bieżącym brzmieniem**. W trakcie gry
 - Graj na klawiaturze razem z utworem.
 
 **BASS** (obok SONG, skrót `B`) ustawia głośność basu; **OFF** go wyłącza.
+
+**Perkusja z KING lub TURCA:** te dwa utwory mają rytm perkusji. Przełącz
+**CLOCK** na **MIXED** w trakcie gry, a usłyszysz melodię z perkusją zamiast linii
+basu (MIXED nie ma basu: na Atari bas da się zagrać czysto tylko w 16-BIT).
+Powrót do **16-BIT** daje melodię z basem.
 
 Na dysku demo jest osiem utworów: **AIR** (*Aria* Bacha), **KING** (*W
 grocie Króla Gór* Griega, przyspieszające jak w oryginale), **NACHT** (*Eine

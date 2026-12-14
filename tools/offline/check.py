@@ -115,9 +115,9 @@ def channel_ownership():
 
 
 def write_survey():
-    print("[POKEY write survey: 96 mode combinations, held key + pattern + drum steps]")
+    print("[POKEY write survey: 128 mode combinations (4 clocks), held key + pattern + drum steps]")
     bad = {}
-    for clk, hpf, drum, det, glide, arp in itertools.product((0, 1, 2), (0, 8), (0, 6), (0, 12), (0, 6), (0, 12)):
+    for clk, hpf, drum, det, glide, arp in itertools.product((0, 1, 2, 3), (0, 8), (0, 6), (0, 12), (0, 6), (0, 12)):
         m = new()
         m.set("clock15", clk); m.frame(3)
         for k, v in (("hpf_cut", hpf), ("drum_dec", drum), ("detune", det), ("porta_rate", glide),
@@ -135,7 +135,7 @@ def write_survey():
         if c or stray:
             bad[f"clk{clk} hpf{hpf} drum{drum} det{det} gl{glide} arp{arp}"] = c or stray[:3]
     check("no register written with two values in a frame; no stray POKEY writes", not bad,
-          f"{len(bad)} combos, e.g. {list(bad.items())[:2]}" if bad else "96 combos")
+          f"{len(bad)} combos, e.g. {list(bad.items())[:2]}" if bad else "128 combos")
 
 
 def _s8(v):
@@ -300,7 +300,7 @@ def features():
     check("no paddle / jitter: untouched; full right = 15; full left = 0; middle = 7 or 8",
           (v0, v1, v2, v3) == (10, 10, 15, 0) and v4 in (7, 8), f"{(v0, v1, v2, v3, v4)}")
     m.set("cur_param", 3); m.pot = 0; m.frame(3)
-    check("the paddle respects each param's range (CLOCK max 2)", m.get("clock15") == 2)
+    check("the paddle respects each param's range (CLOCK max 3, MIXED)", m.get("clock15") == 3)
     m = new()
     tap_key(m, 0x37); o1 = m.get("octave"); tap_key(m, 0x36); tap_key(m, 0x36); o2 = m.get("octave")
     for _ in range(4):
@@ -673,7 +673,7 @@ def fuzz(seed, nfr, display=False):
             err("octave above +0 in an 8-bit mode")
         for nm in ("held_voice", "seq_voice"):
             v = m.get(nm)
-            if v != 0xFF and v > (1 if clk == 2 else 3):
+            if v != 0xFF and v > (1 if clk == 2 else 0 if clk == 3 else 3):
                 err(nm + " out of range", str(v))
         if m.get("seq_pos") > 15 or m.get("seq_wpos") > 15 or m.get("seq_len") > 16:
             err("sequencer index out of range")
@@ -685,7 +685,7 @@ def fuzz(seed, nfr, display=False):
         for nm in ("arp_timer", "porta_timer", "dbeat_cnt", "rep_timer"):
             if m.get(nm) == 0:
                 err(nm + " = 0 (wraps to 255)")
-        want = [0x00, 0x01, 0x78][clk]
+        want = [0x00, 0x01, 0x78, 0x50][clk]
         hpf, drum = m.get("hpf_cut"), m.get("drum_dec")
         bch = m.get("bass_ch")
         ch4clk = not drum and bch != 3        # ch4 clocks ch2's filter (not the drum / bass)
@@ -701,6 +701,8 @@ def fuzz(seed, nfr, display=False):
                 err("HPF clock frequency", f"{pk[4]}/{pk[6]} want {cut}")
         if pk[8] != want:
             err("AUDCTL", f"{pk[8]:02X}!={want:02X}")
+        if clk == 3 and ((pk[1] & 15) or (pk[5] & 15)):
+            err("MIXED: the pair's low channel or the idle channel 3 audible")
         if clk == 2 and ((pk[1] & 15) or (pk[5] & 15)):
             err("16-bit low channel audible")
         # a held pitched key must sound on a channel it owns
@@ -848,7 +850,7 @@ def song_player():
 
     # every clock / DRUM / HP FILTER combination: one writer per register a frame
     bad = {}
-    for clk in (0, 1, 2):
+    for clk in (0, 1, 2, 3):
         for drum in (0, 6):
             for hpf in (0, 6):
                 for bv in (0, 10):
@@ -856,16 +858,16 @@ def song_player():
                     m.set("clock15", clk); m.set("drum_dec", drum); m.set("hpf_cut", hpf); m.set("bass_vol", bv)
                     m.frame(3); _start(m); f0 = m.nframe; m.frame(250)
                     c = conflicts(m, f0, m.nframe)
-                    want_ch = 0xFF if (not bv or (clk < 2 and hpf and drum)) else \
+                    want_ch = 0xFF if (not bv or clk == 3 or (clk < 2 and hpf and drum)) else \
                         (1 if clk == 2 else 3 if hpf else 2 if drum else 3)
                     if c or m.get("bass_ch") != want_ch:
                         bad[f"clk{clk} drum{drum} hpf{hpf} bass{bv}"] = c or f"bass_ch {m.get('bass_ch')} want {want_ch}"
-    check("24 mode combinations: bass channel as designed, no register written twice a frame", not bad,
+    check("32 mode combinations: bass channel as designed, no register written twice a frame", not bad,
           str(list(bad.items())[:2]))
 
     m = new(); _inject(m, king)
-    check("TURCA in 16-BIT: no groove, DRUM off",
-          m.get("seq_len") == 0 and m.get("drum_dec") == 0 and m.get("clock15") == 2)
+    check("TURCA in 16-BIT: its groove comes into the empty pattern, DRUM set (inert until MIXED)",
+          m.get("seq_len") == 16 and m.get("drum_dec") == 5 and m.get("clock15") == 2)
     m.set("octave", 1)
     got, _ = _song_run(m, 200)
     lead, _, _ = _song_decode(king)
@@ -901,6 +903,46 @@ def song_player():
     m.frame(2)
     check("the song waits for the count-in and starts with step 0",
           not early and m.get("seq_voice") != 0xFF, f"early {early[:3]} seq_voice {m.get('seq_voice')}")
+
+    print("[MIXED clock: one 16-bit melody voice (ch1+2) + the drum on ch4; no bass]")
+    m = new(); m.set("clock15", 3); m.set("drum_dec", 6); m.set("detune", 8); m.set("porta_rate", 5)
+    m.frame(3)
+    check("MIXED: one voice, no unison, the bass gets no channel",
+          (m.get("vlimit"), m.get("alim"), m.get("unison")) == (1, 1, 0), f"{(m.get('vlimit'), m.get('alim'), m.get('unison'))}")
+    m.set("octave", 4); m.frame(3)
+    check("MIXED: OCTAVE +2 allowed (the lead is 16-bit)", m.get("octave") == 4)
+    m.set("octave", 2)
+    m.key = 0x2B; m.frame(10)                                     # Y = A (semitone 9)
+    pk = {}
+    for f in range(m.nframe - 3, m.nframe + 1):
+        for _, a_, val in m.frame_writes(f):
+            pk[a_] = val
+    n = m.get("voice_note", 0)
+    check("MIXED: a key plays on the 16-bit pair with chrom16's divider (in tune), AUDCTL $50",
+          pk.get(0xD208) == 0x50 and (pk.get(0xD200), pk.get(0xD202)) == (m.get("chrom16_lo", n), m.get("chrom16_hi", n))
+          and pk.get(0xD203, 0) & 15 and not pk.get(0xD201, 0) & 15,
+          f"AUDCTL {pk.get(0xD208)} AUDF1/2 {pk.get(0xD200)}/{pk.get(0xD202)} AUDC2 {pk.get(0xD203)}")
+    m.key = 0x1F; m.frame(4); m.key = None; m.frame(2)            # '1' = snare
+    pk = {}
+    for f in range(m.nframe - 2, m.nframe + 1):
+        for _, a_, val in m.frame_writes(f):
+            pk[a_] = val
+    check("MIXED: the drum key sounds on channel 4; channel 3 stays silent",
+          pk.get(0xD207, 0) & 15 and not pk.get(0xD205, 0) & 15, f"AUDC3 {pk.get(0xD205)} AUDC4 {pk.get(0xD207)}")
+    m = new(); m.set("clock15", 3); m.frame(3)
+    king = _sng("KING.SNG")
+    _inject(m, king); m.set("clock15", 3); m.frame(3)
+    _start(m)
+    hits, lead, bassw = 0, set(), 0
+    for _ in range(300):
+        m.frame()
+        if m.get("drum_level"): hits += 1
+        v = m.get("seq_voice")
+        if v != 0xFF: lead.add(m.get("voice_note", v))
+        bassw += any(a_ in (0xD204, 0xD205) and val & 15 for _, a_, val in m.frame_writes() if a_ == 0xD205)
+    check("a song switched to MIXED: its groove drums ring, the melody plays, no bass",
+          hits > 30 and len(lead) >= 4 and m.get("bass_ch") == 0xFF and not bassw and m.get("seq_len") == 16,
+          f"drum frames {hits} lead notes {len(lead)} bass_ch {m.get('bass_ch')} ch3 writes {bassw}")
 
     print("[song low notes: A0..B1 in 16-BIT (chrom16x), safe everywhere else]")
     def hdr(clk):

@@ -6,7 +6,7 @@ octave_base
 wave_base                       ; SQUARE pure tone, GRIT 5-bit poly, BUZZ 4-bit poly, NOISE 17-bit
         .byte $A0,$20,$C0,$80
 clock_names
-        .byte "NORMAL","15 KHZ","16-BIT"
+        .byte "NORMAL","15 KHZ","16-BIT","MIXED "
 note_names
         .byte "C C#D D#E F F#G G#A A#B "
 
@@ -36,10 +36,10 @@ param_hi
         .byte >detune,>hpf_cut,>porta_rate,>preset_slot,>lfo_dest,>lfo_shape,>pitch_env
         .byte >tempo,>drum_dec,>drum_beat,>swing,>song_sel,>bass_vol
 param_max
-        .byte 3,15,4,2,15,15, 15,15,15,15,15,3, 15,15,15,3,2,3,15, 15,15,15,15, 0,15
+        .byte 3,15,4,3,15,15, 15,15,15,15,15,3, 15,15,15,3,2,3,15, 15,15,15,15, 0,15
 ; (SONG's range in param_max / param_maxp1 is set by the directory: song_dir)
 param_maxp1
-        .byte 4,16,5,3,16,16, 16,16,16,16,16,4, 16,16,16,4,3,4,16, 16,16,16,16, 1,16
+        .byte 4,16,5,4,16,16, 16,16,16,16,16,4, 16,16,16,4,3,4,16, 16,16,16,16, 1,16
 
 ; ----- parameter descriptor tables (NPARAM entries) -------------------------
 ; INDEX ORDER == VISUAL ORDER so UP/DOWN steps through the panel as drawn
@@ -100,12 +100,13 @@ p_hl_shift
         .byte 1,0,1,0,0,1
         .byte 0,0,0,1,0,1
         .byte 0,0,0,1,0,1,1, 1,1,1,1, 1,0
-; 1 = inert in 16-BIT clock mode (channels 3/4 are paired): HP FILTER(13), GLIDE(14),
-; DRUM(20), RHYTHM(21). Struck through when clock15 = 2 so users don't twiddle dead ones.
+; bit 0 = inert in 16-BIT (channels 3/4 are paired): HP FILTER(13), GLIDE(14), DRUM(20),
+; RHYTHM(21); bit 1 = inert in MIXED too (ch1 is half of a pair): HP FILTER, GLIDE.
+; Struck through so users don't twiddle dead ones.
 p_inert16
         .byte 0,0,0,0,0,0
         .byte 0,0,0,0,0,0
-        .byte 0,1,1,0,0,0,0, 0,1,1,0, 0,0
+        .byte 0,3,3,0,0,0,0, 0,1,1,0, 0,0
 ; shortcut key -> param jump (read_navkeys). Letter is a FREE key (not piano)
 ; underlined in the label. These are BASE KBCODEs (modifier bits masked off):
 ; read_navkeys masks KBCODE to #$3F before matching, and uses the parallel

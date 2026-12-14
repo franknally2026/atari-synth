@@ -133,13 +133,15 @@ disk hold a *song*, not just four sounds. Also: write to `D:SYNTH.PRE` only afte
 a successful open of a temp name, or at least document that a failed write can
 leave a truncated file.
 
-### B4. A mixed clock mode: one 16-bit lead + two 8-bit voices — **M**
-**Why:** NORMAL has 4 voices but coarse tuning in the upper octave (57–89 cents
-per `AUDF` step) and no octaves above +0; 16-BIT is in tune everywhere but has 2
-voices and no FX. `AUDCTL = $50` joins ch1+ch2 at 1.79 MHz and leaves ch3/ch4 as
-plain 8-bit voices: an in-tune lead across 5 octaves plus two accompaniment
-voices or drum + HP-less bass. A fourth `CLOCK` value; the output loop already
-has both code paths, the allocator needs a 3-voice map.
+### B4. A mixed clock mode — **DONE as MIXED = 16-bit melody + drum** (2026-12-14)
+
+CLOCK `MIXED` (AUDCTL `$50`): channels 1+2 a 16-bit pair on 1.79 MHz (tuned like
+16-BIT, down to A0 for songs), channel 4 the drum, channel 3 idle. The planned
+8-bit bass was measured first and dropped: on the 15 kHz clock every demo
+song's bass had notes 12–32 cents off (13–82 % of its notes over 5 cents), and
+re-pitching a whole song to suit the 8-bit dividers didn't get any under the
+bar. Songs with a groove (`KING`, `TURCA`) play melody + drums in MIXED,
+melody + bass in 16-BIT.
 
 ### B5. Engine tick at 100 Hz — **L, needs hardware proof first**
 Envelopes, glide and LFO step at 50 Hz, so ATTACK 1 is already 20 ms per level

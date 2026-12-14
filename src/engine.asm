@@ -403,7 +403,7 @@ tn_ok
         beq tn_alloc            ; pairs are joined) -> MONOPHONIC glide on voice 0
         lda clock15
         cmp #2
-        beq tn_alloc
+        bcs tn_alloc            ; (16-BIT / MIXED: glide is inert)
         ldx #0
         jsr tn_glide_v
         lda unison              ; unison -> voice 1 glides alongside, detuned
@@ -745,8 +745,8 @@ us_output
 us_notbass
         lda clock15
         cmp #2
-        bne us_out8
-        jmp us_out16            ; 16-bit (joined-pair) path
+        bcc us_out8
+        jmp us_out16            ; 16-bit (joined-pair) path: 16-BIT and MIXED
 us_out8
         ; ---- 8-bit output (4 voices, one channel each) ----
         cpx #2                  ; channels 3/4 can belong to the HP-filter clock or
@@ -986,8 +986,8 @@ us_loopdone
         ; Higher HPF -> smaller AUDF3 -> higher cutoff -> more low-end removed.
         ldy hpf_cut
         beq us_nohp
-        cpx #2                  ; not available in 16-bit (channel 3 is paired)
-        beq us_nohp
+        cpx #2                  ; not available in 16-BIT / MIXED (channel 1 is
+        bcs us_nohp             ; half of a joined pair)
         ora #$04                ; AUDCTL bit2: high-pass ch1 via ch3
         ldy drum_dec            ; DRUM off -> ch4 is free: also high-pass ch2 via
         bne us_hp1              ; ch4 (bit1), so voices 0 AND 1 are both filtered
@@ -1013,9 +1013,17 @@ us_hp_done
         rts
 us_nohp
         sta AUDCTL
+        cpx #3                  ; MIXED: no voice writes channels 3/4 --
+        bne us_nm               ; silence channel 3 (unused) and channel 4
+        lda #0                  ; unless a drum hit rings there (drum_tick
+        sta AUDC1+4             ; writes it later this frame: one writer)
+        ldy drum_level
+        bne us_nm
+        sta AUDC1+6
+us_nm
         rts
-audctl_tab
-        .byte $00,$01,$78       ; NORMAL / 15kHz / 16-bit (join+1.79MHz both pairs)
+audctl_tab                      ; NORMAL / 15kHz / 16-BIT (join + 1.79 MHz, both pairs) /
+        .byte $00,$01,$78,$50   ; MIXED (join + 1.79 MHz ch1+2 only; ch3/4 8-bit 64 kHz)
 
 us_jmp_lo
         .byte <us_attack, <us_decay, <us_sustain, <us_release

@@ -9,6 +9,8 @@
 # The 16-BIT range is A0-E7 for songs (A0-B1 come from the song-only table
 # chrom16x), which lets the Mountain King (theme from B1, bass to B0) and the
 # Nocturne (bass to G#1) play in their written keys.
+# KING and TURCA carry a drum groove: it plays when CLOCK is switched to MIXED
+# (16-bit melody + drum; no bass there, since no 8-bit bass is in tune).
 set -e
 cd "$(dirname "$0")/.."
 S=docs/songs
@@ -16,7 +18,8 @@ c() { python3 -I tools/midi2song.py "$@" --lead-octave -1 --strict; }
 
 c $S/grieg_mountain_king.mid --name KING \
   --lead 1 --bass 2 --ramp 100:200 \
-  --patch 0,12,2,0,8,0,0,3,7,3,0,0,0,0,0,0,0,0,8,0,0 \
+  --patch 0,12,2,0,8,0,0,3,7,3,0,0,0,0,0,0,0,0,8,6,0 \
+  --groove 130,0,3,0,1,0,3,0,2,0,3,0,1,0,3,0 \
   --sng $S/KING.SNG
 c $S/chopin_op9_no2.mid --name NOCTURNE \
   --lead 1 --bass 2 \
@@ -29,7 +32,8 @@ c $S/bach_bwv565.mid --name TOCCATA \
   --sng $S/TOCCATA.SNG
 c $S/mozart_kv331_alla_turca.mid --name TURCA \
   --lead 1 --bass 2 \
-  --patch 0,12,2,0,8,0,0,3,7,3,0,0,0,0,0,0,0,0,8,0,0 \
+  --patch 0,12,2,0,8,0,0,3,7,3,0,0,0,0,0,0,0,0,8,5,0 \
+  --groove 130,0,3,0,1,0,3,0,130,0,3,0,1,0,3,3 \
   --sng $S/TURCA.SNG
 c $S/mozart_kv525_mvt1.mid --name NACHT \
   --lead 1 --bass 4 --to 224 \
