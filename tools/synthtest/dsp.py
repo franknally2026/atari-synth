@@ -348,8 +348,9 @@ def spectral_peaks(clip, count=8, min_hz=40.0, min_rel=0.08):
 
 def has_tone_at(clip, hz, tol_frac=0.04, min_rel=0.08):
     """True if a spectral peak sits within tol_frac of `hz` (a tone at that
-    frequency is audibly present in the mix)."""
-    for f, _ in spectral_peaks(clip, count=16, min_rel=min_rel):
+    frequency is audibly present in the mix). Searches from just below `hz`, so
+    sub-40 Hz tones (a song's A0..B1) are seen too."""
+    for f, _ in spectral_peaks(clip, count=16, min_rel=min_rel, min_hz=min(40.0, hz * 0.7)):
         if abs(f - hz) <= tol_frac * hz:
             return True
     return False

@@ -228,7 +228,7 @@ def song_bach(s):
 
 
 def song_knobs(s):
-    """The Mountain King playing while the knobs are turned: every change acts
+    """Vivaldi's Spring playing while the knobs are turned: every change acts
     on the lead at once (the bass keeps its own sound)."""
     def turn(t, param, value, frames):
         s.poke(A.cur_param, P(param)); t.run(4)
@@ -242,13 +242,13 @@ def song_knobs(s):
         turn(t, "pitch_env", 6, 200)                 # zap at each note
         turn(t, "wave", 0, 10); turn(t, "pitch_env", 0, 10)
         turn(t, "rel", 8, 220)                       # long release: the notes smear
-        turn(t, "octave", 1, 200)                    # lead an octave down
+        turn(t, "octave", 3, 200)                    # lead up an octave (the written pitch)
         turn(t, "bass_vol", 0, 160)                  # bass off: the lead alone
         turn(t, "bass_vol", 12, 10); turn(t, "tempo", 15, 200)   # 200 BPM
-    song_take(s, "KING", "09_song_experiment", body)
+    song_take(s, "SPRING", "09_song_experiment", body)
 
 
-MEDLEY = [("AIR", 750), ("TURCA", 700), ("NACHT", 700), ("NOCTUR", 800), ("SPRING", 700), ("WINTER", 800)]
+MEDLEY = [("AIR", 800), ("TURCA", 700), ("NACHT", 700), ("NOCTUR", 900), ("WINTER", 800)]
 
 
 def song_medley(s):

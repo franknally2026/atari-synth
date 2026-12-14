@@ -434,11 +434,11 @@ files on your disk (`.SNG`); the demo disk comes with classics.
    grid) and select **SONG** in the bottom row (`Shift+G` — unless PRESET is
    selected: there Shift+G loads presets from disk). The drive spins:
    the synth reads the list of songs.
-2. Turn **SONG** right to scroll through the names — **KING** is Grieg's
-   *In the Hall of the Mountain King*. Stop on a song and wait a second: it
-   loads (the sound changes to the song's patch). **Return** loads at once.
-3. Press **START**. The tune plays with a bass line, and the King keeps
-   speeding up, like the real thing. Press **START** again to stop.
+2. Turn **SONG** right to scroll through the names — **TURCA** is Mozart's
+   *Rondo alla Turca*. Stop on a song and wait a second: it loads (the sound
+   changes to the song's patch). **Return** loads at once.
+3. Press **START**. The tune plays with a bass line. Press **START** again to
+   stop.
 
 Now the fun part — **the melody uses your current sound**. While it plays:
 
@@ -452,10 +452,14 @@ Now the fun part — **the melody uses your current sound**. While it plays:
 **BASS** (next to SONG, shortcut `B`) sets how loud the bass line is; **OFF**
 turns it off.
 
-The demo disk has eight songs: **KING** (Grieg), **TOCCAT** (Bach's *Toccata
-in D minor*, on an organ sound), **AIR** (Bach's *Air*), **TURCA** (Mozart's
-*Rondo alla Turca*), **NACHT** (Mozart's *Eine kleine Nachtmusik*), **NOCTUR**
-(Chopin's *Nocturne* Op. 9 No. 2), **SPRING** and **WINTER** (Vivaldi). Each
+The demo disk has eight songs: **AIR** (Bach's *Air*), **KING** (Grieg's
+*In the Hall of the Mountain King*, speeding up like the real thing),
+**NACHT** (Mozart's *Eine kleine Nachtmusik*), **NOCTUR** (Chopin's
+*Nocturne* Op. 9 No. 2), **SPRING** and **WINTER** (Vivaldi), **TOCCAT**
+(Bach's *Toccata in D minor*, on an organ sound) and **TURCA** (Mozart's
+*Rondo alla Turca*). Each plays in its written key and in tune (every note
+within about a hundredth of a semitone), with the melody an octave lower
+than written (it sounds warmer on the Atari). Each
 brings its own sound — and then it's yours to change.
 
 If SONG shows **NODISK**, the synth found no disk drive (`D:`); **NONE** means

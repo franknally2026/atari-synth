@@ -31,6 +31,7 @@ def _inject(s, stream, header=HDR):
     data = list(b"SNG1") + header + stream
     for i, b in enumerate(data):
         s.poke(A.song_buf + i, b)
+    s.poke(A.song_dirok, 1)               # as if the menu had been read (a song only comes from it)
     s.poke(A.song_cnt, 1); s.set("song_sel", 1); s.poke(A.song_prevsel, 1)
     s.poke(A.song_ld, 1); s.poke(A.song_new, 1)
     s.frame(4)
@@ -145,5 +146,27 @@ def song_pitches_acoustic(s, rep):
     _off(s)
 
 
+def song_low_notes_acoustic(s, rep):
+    rep.section("song: the A0..B1 extension -- melody A1 (55 Hz) and bass A0 (27.5 Hz) in 16-BIT")
+    _off(s)
+    _inject(s, [0x41 + 12, 0xC4, 0xFE, 250, 0xFE, 250, 0xFF])       # lead A1, bass A0
+    _start(s); s.frame(40)
+    clip = s.capture("song_low", 100)
+    peaks = dsp.spectral_peaks(clip, 6, min_hz=20.0)
+    rep.check("bass A0 = 27.5 Hz present (within the capture's 0.5 Hz resolution)",
+              dsp.has_tone_at(clip, 27.5, tol_frac=0.02), f"{peaks}")
+    rep.check("melody A1 = 55 Hz present", dsp.has_tone_at(clip, 55.0, tol_frac=0.01), f"{peaks}")
+    s.poke(A.cur_param, P("song_sel")); s.settle_display()
+    read = lambda: "".join(next((chr(0x20 + c) if c else " " for c in range(0x40) if s.cell(35 + i, 0) == s.glyph(c)), "?")
+                           for i in range(3))
+    for _ in range(100):                  # the NOTE field is drawn in an idle display frame
+        shown = read()
+        if shown.strip():
+            break
+        s.frame(1)
+    rep.check("the NOTE field names it: A 1", shown == "A 1", repr(shown))
+    _off(s)
+
+
 SCENARIOS = [song_no_disk, song_with_drums, song_menu_from_disk]
-AUDIO = [song_pitches_acoustic]
+AUDIO = [song_pitches_acoustic, song_low_notes_acoustic]

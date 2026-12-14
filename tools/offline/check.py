@@ -802,7 +802,7 @@ def _names(m, n):
 
 def song_player():
     print("[song player: SONG / BASS, lead on the voice engine, bass on its own channel]")
-    toc, king = _sng("TOCCATA.SNG"), _sng("KING.SNG")
+    toc, king = _sng("TOCCATA.SNG"), _sng("TURCA.SNG")      # (king: a long song with a busy bass)
     m = new()
     _inject(m, toc)
     lead, bass, tempo = _song_decode(toc)
@@ -864,7 +864,7 @@ def song_player():
           str(list(bad.items())[:2]))
 
     m = new(); _inject(m, king)
-    check("KING in 16-BIT: the converter dropped its drums (no groove, DRUM off)",
+    check("TURCA in 16-BIT: no groove, DRUM off",
           m.get("seq_len") == 0 and m.get("drum_dec") == 0 and m.get("clock15") == 2)
     m.set("octave", 1)
     got, _ = _song_run(m, 200)
@@ -902,30 +902,68 @@ def song_player():
     check("the song waits for the count-in and starts with step 0",
           not early and m.get("seq_voice") != 0xFF, f"early {early[:3]} seq_voice {m.get('seq_voice')}")
 
+    print("[song low notes: A0..B1 in 16-BIT (chrom16x), safe everywhere else]")
+    def hdr(clk):
+        return list(b"SNG1") + list(b"LOW   ") + [0, 12, 2, clk, 8, 0, 0, 2, 15, 3, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0] + [0] * 17
+    xlo = [m.get("chrom16x_lo", i) for i in range(15)]; xhi = [m.get("chrom16x_hi", i) for i in range(15)]
+    m = new(); _inject(m, bytes(hdr(2) + [0x41, 0xC4, 0xFE, 250, 0xFF]))      # lead A0, bass A0
+    _start(m); m.frame(10)
+    v = m.get("seq_voice"); pk = {}
+    for f in range(m.nframe - 3, m.nframe + 1):
+        for _, a_, val in m.frame_writes(f):
+            pk[a_] = val
+    check("16-BIT: lead A0 = note 65, its pair gets the A0 divider (27.5 Hz)",
+          v != 0xFF and m.get("voice_note", v) == 65 and (pk.get(0xD200), pk.get(0xD202)) == (xlo[0], xhi[0]),
+          f"note {m.get('voice_note', v) if v != 0xFF else None} AUDF1/2 {pk.get(0xD200)}/{pk.get(0xD202)} want {xlo[0]}/{xhi[0]}")
+    check("16-BIT: bass A0 on the second pair (AUDF3/4 = the A0 divider)",
+          m.get("bass_note") == 65 and (pk.get(0xD204), pk.get(0xD206)) == (xlo[0], xhi[0]),
+          f"bass_note {m.get('bass_note')} AUDF3/4 {pk.get(0xD204)}/{pk.get(0xD206)}")
+    got = {}
+    for octv, byte, want in ((1, 0x00, 65 + 3), (3, 0x4F, 11), (0, 0x41, 65), (4, 0x40, 64)):
+        m = new(); _inject(m, bytes(hdr(2) + [byte, 0xFE, 250, 0xFF])); m.set("octave", octv)
+        _start(m); m.frame(5); v = m.get("seq_voice")
+        got[(octv, byte)] = (m.get("voice_note", v) if v != 0xFF else None, want)
+    check("OCTAVE across the C2 boundary: C2 at -1 -> C1 (65+3), B1 at +1 -> B2 (11), "
+          "A0 at -2 and E7 at +2 stay at the ends of the range (folded by octaves)",
+          all(g == w for g, w in got.values()), f"{got}")
+    m = new(); _inject(m, bytes(hdr(1) + [0x41, 0xC4, 0xFE, 250, 0xFF]))      # 15 KHZ
+    _start(m); m.frame(10)
+    pk = {}
+    for f in range(m.nframe - 3, m.nframe + 1):
+        for _, a_, val in m.frame_writes(f):
+            pk[a_] = val
+    c15 = [m.get("chrom15", i) for i in range(65)]
+    check("8-bit (15 KHZ): a low note plays two octaves up (A2) -- no read past the table",
+          pk.get(0xD200) == c15[9], f"AUDF1 {pk.get(0xD200)} want chrom15[9]={c15[9]}")
+    m = new(); m.set("song_low", 0)
+    m.call("trigger_note", a=70)
+    check("live notes are still clamped to E7 (64): only a song may use 65..79",
+          max(m.get("voice_note", i) for i in range(4)) <= 64, f"{[m.get('voice_note', i) for i in range(4)]}")
+
     print("[song menu: the directory of D:*.SNG, the knob, loading (a fake D: device)]")
     m = new()
-    m.disk = {"KING.SNG": king, "TOCCATA.SNG": toc, "SYNTH.PRE": b"x" * 122, "BROKEN.SNG": b"NOPE" + b"\0" * 60}
+    m.disk = {"TURCA.SNG": king, "TOCCATA.SNG": toc, "SYNTH.PRE": b"x" * 122, "BROKEN.SNG": b"NOPE" + b"\0" * 60}
     m.set("cur_param", m.L["SONG_IDX"] if "SONG_IDX" in m.L else 23); m.frame(5)
     check("selecting SONG reads the directory: only the .SNG files, OFF first",
-          m.get("song_cnt") == 3 and _names(m, 4) == ["OFF   ", "BROKEN", "KING  ", "TOCCAT"],
+          m.get("song_cnt") == 3 and _names(m, 4) == ["OFF   ", "BROKEN", "TOCCAT", "TURCA "],
           f"{m.get('song_cnt')} {_names(m, 4)}")
     check("the knob's range follows the menu (0..3)", m.get("param_max", 23) == 3 and m.get("param_maxp1", 23) == 4)
-    m.set("song_sel", 2); n0 = len(m.cio_log); m.frame(30)
+    m.set("song_sel", 3); n0 = len(m.cio_log); m.frame(30)
     check("turning the knob does not load at once", len(m.cio_log) == n0 and m.get("song_ld") == 0)
     m.frame(30)
-    check("... it loads once the knob has rested: KING.SNG, its patch applied",
-          m.get("song_ld") == 2 and m.get("song_base_hi") and m.get("clock15") == 2, f"ld {m.get('song_ld')}")
-    m.set("song_sel", 3); m.frame(3)
+    check("... it loads once the knob has rested: TURCA.SNG, its patch applied",
+          m.get("song_ld") == 3 and m.get("song_base_hi") and m.get("clock15") == 2, f"ld {m.get('song_ld')}")
+    m.set("song_sel", 2); m.frame(3)
     m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)            # Return: load now
-    check("Return loads the song shown at once (TOCCAT)", m.get("song_ld") == 3 and m.get("tempo") == _song_decode(toc)[2])
+    check("Return loads the song shown at once (TOCCAT)", m.get("song_ld") == 2 and m.get("tempo") == _song_decode(toc)[2])
     m.set("song_sel", 1); m.frame(60)
     check("a file that is not a song: ERROR in the menu, no song",
           _names(m, 2)[1] == "ERROR " and m.get("song_base_hi") == 0 and m.get("song_ld") == 0, f"{_names(m, 2)}")
     m.set("song_sel", 0); m.frame(3)
     check("OFF: no song (the note lane plays again)", m.get("song_base_hi") == 0)
-    m.disk = {"KING.SNG": king}
+    m.disk = {"TURCA.SNG": king}
     m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)            # Return at OFF: read again
-    check("Return at OFF reads the directory again (a new disk)", m.get("song_cnt") == 1 and _names(m, 2) == ["OFF   ", "KING  "])
+    check("Return at OFF reads the directory again (a new disk)", m.get("song_cnt") == 1 and _names(m, 2) == ["OFF   ", "TURCA "])
     m.disk = {}
     m.key = 0x0C; m.frame(3); m.key = None; m.frame(5)
     check("a disk without songs: NONE", m.get("song_cnt") == 0 and _names(m, 1) == ["NONE  "])

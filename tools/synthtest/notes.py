@@ -165,9 +165,15 @@ def audf_table(mode=MODE_NORMAL):
 
 
 def chrom16():
-    """List of (lo, hi) 16-bit dividers per absolute chromatic index."""
+    """List of (lo, hi) 16-bit dividers per absolute chromatic index: 0..64 =
+    C2..E7 (chrom16), then 65..79 = A0..B1 (chrom16x, a song's low notes)."""
     lo = _parse_byte_table("chrom16_lo")
     hi = _parse_byte_table("chrom16_hi")
+    try:
+        lo = lo + _parse_byte_table("chrom16x_lo")
+        hi = hi + _parse_byte_table("chrom16x_hi")
+    except Exception:
+        pass
     return list(zip(lo, hi))
 
 
