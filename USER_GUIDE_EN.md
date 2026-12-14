@@ -456,6 +456,12 @@ Now the fun part — **the melody uses your current sound**. While it plays:
 **BASS** (next to SONG, shortcut `B`) sets how loud the bass line is; **OFF**
 turns it off.
 
+**Make a song sound your way, and keep it.** While a song plays, turn the
+knobs until you like it (WAVEFORM, LFO, the envelope, VOLUME, BASS…), then
+select **SONG** and press **Shift+S**: the song file on the disk stores your
+sound (and your pattern's drum lane, if you made one). SONG flashes **SAVED**;
+next time the song loads, it sounds the way you left it.
+
 **Drums with KING or TURCA:** these two songs bring a drum groove. Switch
 **CLOCK** to **MIXED** while they play and you hear the melody with drums
 instead of the bass line (MIXED has no bass: on the Atari a bass can only be
@@ -506,6 +512,7 @@ the README, "MIDI song player"); copy it to the disk and it appears in the list.
   from disk instead)
 - **Return** on **SONG** — load the song shown; at OFF, read the disk's song
   list again
+- **Shift+S** on **SONG** — save your current sound into the loaded song
 
 **Joystick (port 1)**
 - Up / Down — select a control (the highlight moves; pages flip automatically)

@@ -181,7 +181,6 @@ Click one to open it on GitHub, or download it.
 | [**Song: Toccata in D minor**](docs/media/08_song_toccata.mp4) | Bach's opening, mordents and all, on an organ patch. | `SONG` TOCCAT, 16-BIT |
 | [**Turning the knobs while it plays**](docs/media/09_song_experiment.mp4) | Vivaldi's *Spring* while the knobs move: BUZZ, vibrato, GRIT, a pitch envelope, a long release, the melody up an octave, the bass off and on, 200 BPM. | `SONG` SPRING |
 | [**More songs (medley)**](docs/media/10_song_medley.mp4) | About 15 s each of Bach's *Air*, Mozart's *Rondo alla Turca* and *Eine kleine Nachtmusik*, Chopin's *Nocturne* Op. 9 No. 2, and Vivaldi's *Winter*. | the demo disk, 16-BIT |
-| [**Mountain King in MIXED: melody + drums**](docs/media/11_song_king_mixed.mp4) | The same song with CLOCK on MIXED: the in-tune 16-bit melody with the song's drum groove instead of the bass. | `SONG` KING, `CLOCK` MIXED |
 
 The videos are made by `python3 -m tools.readme_audio` (see
 [Files & development](#files--development)).
@@ -238,6 +237,7 @@ bottom. Press `Q`…`P` to play, the joystick or arrows to move around the panel
 | **Shift+`<`** (CLEAR) | Wipe the sequencer pattern (notes and drum lane) |
 | **Space** / **Backspace** | In sequencer step entry only: enter a **rest** step / **delete** the last step |
 | **Return** / **Fire** on `SONG` | Load the song shown now; at OFF, read the disk's song list again (after a disk swap) |
+| **Shift+S** on `SONG` | Save the current sound (patch, `BASS`, the pattern's drum lane) into the loaded song's file |
 | **Shift+S** / **Shift+G** | While `PRESET` is selected: **save** / **load** all four preset slots to / from disk (`D:SYNTH.PRE`) |
 | **OPTION** (console) | **Sustain pedal** (hold to keep notes ringing); while record is armed it marks an **accent** instead |
 | **`X`** | Sequencer **TRANSPOSE** mode on / off: while a pattern plays, a piano key re-roots it (see [Sequencer](#step-sequencer)) |
@@ -716,6 +716,11 @@ the 8-bit clock modes). It lives in a row on the Sequencer page:
   first entry shows `NODISK` without a `D:` device and `NONE` when the disk has
   no songs; a file that isn't a song shows `ERROR`.
 - **`BASS`** sets the bass level; **OFF** gives its channel back to the lead.
+- **Shift+S** (with `SONG` selected) **saves your sound into the song**: the
+  loaded song's file gets the current patch (the 21 values a preset holds),
+  `BASS`, and — if there is a pattern — its drum lane as the song's groove.
+  The cell flashes `SAVED` (or `ERROR`), and the song loads with your sound
+  from then on. Tune a song by ear while it plays, then keep it.
 - **START** plays and stops the song together with the pattern; the song
   loops. SELECT still arms recording (with a count-in, the song waits and
   starts with step 0).
@@ -739,7 +744,10 @@ Project, credits and licences in [`docs/songs/README.md`](docs/songs/README.md))
 | `SPRING` | Vivaldi, *Spring* — 1st movement (Allegro) |
 | `WINTER` | Vivaldi, *Winter* — 2nd movement (Largo) |
 
-They play in **16-BIT** (see below), as melody + bass, with the melody one
+Where the score has dynamics, the song keeps them: the Mountain King starts
+softly and builds its famous crescendo (its MIDI velocities become "melody n
+levels below VOLUME" events). They play in **16-BIT** (see below), as melody +
+bass, with the melody one
 octave below the score (POKEY's square wave is piercing around 700–900 Hz and
 warm an octave lower). Every song on the disk is **faithful**: in its written
 key, no note moved an octave to fit the range, every note within 1.2 cents of
@@ -838,7 +846,7 @@ clamped to its parameter's range, and an invalid pattern step is loaded as a res
 - **Hint line** (just above the keyboard) — context keys: `TAB=NEXT PAGE   OPTION=HOLD`
   by default, `START=PLAY SEL=REC X=XPOSE SH+<=CLEAR` on the Sequencer page,
   `SPACE=REST  BKSP=UNDO  OPTION=ACCENT` in step entry, `RETURN=SAVE  SHIFT+S/G=DISK SAVE/LOAD`
-  on PRESET, `START=PLAY  RETURN=LOAD/READ DISK` on SONG.
+  on PRESET, `START=PLAY RETURN=LOAD SHIFT+S=SAVE` on SONG.
 - **Help page** — **HELP** (XL/XE) or **`?`** replaces the panel with a list of
   every key; any key (other than the arrows) goes back to the panel. A playing
   pattern keeps playing behind it.

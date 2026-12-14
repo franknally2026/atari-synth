@@ -982,6 +982,50 @@ def song_player():
     check("live notes are still clamped to E7 (64): only a song may use 65..79",
           max(m.get("voice_note", i) for i in range(4)) <= 64, f"{[m.get('voice_note', i) for i in range(4)]}")
 
+    print("[song dynamics, BASS byte, song save (Shift+S on SONG)]")
+    base = list(b"SNG1") + list(b"DYN   ") + [0, 12, 2, 2, 8, 0, 0, 2, 15, 3, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0]
+    m = new(); _inject(m, bytes(base + [0] + [0] * 16 + [0x56, 24, 0xFE, 60, 0x50, 26, 0xFE, 250, 0xFF]))
+    _start(m)
+    lv = []                                  # the volume POKEY gets (AUDC2: the pair's output)
+    for _ in range(120):
+        m.frame(); v = m.get("seq_voice")
+        vol = [val & 15 for _, a_, val in m.frame_writes() if a_ == 0xD203]
+        if v != 0xFF and vol: lv.append((m.get("voice_note", v), vol[-1]))
+    first = max(l for n, l in lv if n == 24); second = max(l for n, l in lv if n == 26)
+    check("dynamics: $56 plays the melody 6 levels below VOLUME, $50 at VOLUME (AUDC2)",
+          (first, second) == (12 - 6, 12), f"{(first, second)}")
+    m = new(); m.set("bass_vol", 10); _inject(m, bytes(base + [7] + [0] * 16 + [24, 0xFE, 60, 0xFF]))
+    a7 = m.get("bass_vol")
+    m = new(); m.set("bass_vol", 10); _inject(m, bytes(base + [0] + [0] * 16 + [24, 0xFE, 60, 0xFF]))
+    check("the header's BASS byte sets BASS (7); 0 leaves it alone (10)", (a7, m.get("bass_vol")) == (7, 10),
+          f"{(a7, m.get('bass_vol'))}")
+    # song save: load TURCA from a fake disk, change the sound, Shift+S
+    turca = _sng("TURCA.SNG")
+    m = new(); m.disk = {"TURCA.SNG": turca}
+    m.set("cur_param", 23); m.frame(5)
+    m.set("song_sel", 1); m.frame(70)
+    m.set("wave_idx", 2); m.set("lfo_depth", 7); m.set("bass_vol", 13); m.set("seq_drum", 0x82, 0)
+    m.key = 0x3E | 0x40; m.frame(3); m.key = None; m.frame(3)          # Shift+S
+    saved = m.disk.get("TURCA.SNG", b"")
+    flash = _names(m, 2)[1]
+    want = bytearray(turca)
+    for i, x in enumerate([p for p in range(22) if p != 15]):
+        want[4 + 6 + i] = m.get("param_lo", 0) and m.cpu.mem[m.cpu.mem[m.L["param_lo"] + x] | (m.cpu.mem[m.L["param_hi"] + x] << 8)]
+    want[4 + 27] = 13
+    want[4 + 28:4 + 44] = bytes(m.get("seq_drum", i) for i in range(16))
+    check("Shift+S on SONG writes the song back: same stream, header = the current patch, BASS 13, the drum lane",
+          saved == bytes(want) and saved[4 + 6] == 2 and saved[4 + 6 + 5] == 7,
+          f"{len(saved)} bytes, diff at {[i for i in range(min(len(saved), len(want))) if saved[i] != want[i]][:6]}")
+    m.frame(80)
+    check("the SONG cell flashes SAVED, then shows the name again", flash == "SAVED " and _names(m, 2)[1] == "TURCA ",
+          f"{flash!r} then {_names(m, 2)[1]!r}")
+    m.disk = None
+    m.key = 0x3E | 0x40; m.frame(3); m.key = None; m.frame(3)
+    check("no drive: ERROR", _names(m, 2)[1] == "ERROR ", f"{_names(m, 2)[1]!r}")
+    m.set("song_ld", 0); n0 = len(m.cio_log)
+    m.key = 0x3E | 0x40; m.frame(3); m.key = None; m.frame(3)
+    check("Shift+S with no song loaded does nothing", len(m.cio_log) == n0)
+
     print("[song menu: the directory of D:*.SNG, the knob, loading (a fake D: device)]")
     m = new()
     m.disk = {"TURCA.SNG": king, "TOCCATA.SNG": toc, "SYNTH.PRE": b"x" * 122, "BROKEN.SNG": b"NOPE" + b"\0" * 60}

@@ -55,6 +55,14 @@ si_pal
 SONG_REST = 50                  ; frames the knob must rest before a load
 
 song_sel_tick
+        lda song_flash          ; SAVED / ERROR shown long enough -> the name again
+        beq sst_nofl
+        dec song_flash
+        bne sst_nofl
+        lda song_ld
+        beq sst_nofl
+        jsr song_nm_restore
+sst_nofl
         lda song_new            ; a song has just arrived in song_buf
         beq sst_nonew
         lda #0
@@ -163,6 +171,14 @@ ss_pskip
         inx
         cpx #NSAVE+1
         bne ss_patch
+        lda (srcptr),y          ; header +27: the song's BASS level (0 = leave BASS)
+        beq ss_nobass
+        cmp #16
+        bcc ss_bass
+        lda #15
+ss_bass
+        sta bass_vol
+ss_nobass
         lda seq_len             ; an empty pattern takes the song's groove
         bne ss_nogroove
         ldy #28
@@ -244,6 +260,8 @@ st_stop
         rts
 
 song_restart
+        lda #0                  ; dynamics start at full level (the stream
+        sta song_att            ; sets its own at its first note)
         lda song_base_lo
         sta song_rd+1
         lda song_base_hi
@@ -273,7 +291,11 @@ se_loop
         beq se_guard
         jsr song_next
         cmp #$50
-        bcc se_lead             ; $00-$40 C2..E7, $41-$4F A0..B1 (16-BIT range)
+        bcs se_nlead
+        jmp se_lead             ; $00-$40 C2..E7, $41-$4F A0..B1 (16-BIT range)
+se_nlead
+        cmp #$60
+        bcc se_dyn              ; $50-$5F: the melody plays n levels below VOLUME
         cmp #$80
         bcc se_loop             ; reserved
         cmp #$C1
@@ -322,6 +344,10 @@ se_loff
 se_boff
         lda #0
         sta bass_gate
+        jmp se_loop
+se_dyn
+        and #$0F
+        sta song_att
         jmp se_loop
 se_blow
         sec
@@ -380,7 +406,7 @@ lo_n
         sbc #15
 lo_t
         sty song_low
-        ldy #0                  ; a song note is never attenuated
+        ldy song_att            ; the score's dynamics (0 = at VOLUME)
         sty seq_att
         jsr trig_seq            ; (avoids the live key's voice)
         stx seq_voice
@@ -653,6 +679,10 @@ sl_ext
         cpy #136                ; EOF: the file is shorter than the buffer
         bne sl_err
 sl_rok
+        lda ICBLL,x             ; the file's length, for song_save
+        sta song_flen
+        lda ICBLH,x
+        sta song_flen+1
         clc                     ; terminate the stream after what was read
         lda ICBLL,x
         adc #<song_buf
@@ -694,6 +724,109 @@ sl_e
         cpx #6
         bne sl_e
         jmp song_io_end
+
+; Shift+S on SONG: store the current sound in the loaded song's file -- its
+; header gets the patch (the 21 preset values), BASS and, if there is a pattern,
+; its drum lane as the groove -- and write the whole file back (it is all in
+; song_buf: the player only reads it).
+song_save
+        lda song_ld
+        bne ssv_go
+        rts                     ; no song loaded
+ssv_go
+        ldx #0
+        ldy #4+6                ; song_buf: "SNG1" + name(6) + patch
+ssv_p
+        cpx #PRESET_IDX
+        beq ssv_ps
+        lda param_lo,x
+        sta ssv_rd+1
+        lda param_hi,x
+        sta ssv_rd+2
+ssv_rd
+        lda $FFFF               ; (operand patched above)
+        sta song_buf,y
+        iny
+ssv_ps
+        inx
+        cpx #NSAVE+1
+        bne ssv_p
+        lda bass_vol            ; Y = 4+27: the BASS byte
+        sta song_buf,y
+        lda seq_len             ; a pattern: its drum lane becomes the groove
+        beq ssv_w
+        ldx #15
+ssv_g
+        lda seq_drum,x
+        sta song_buf+4+28,x
+        dex
+        bpl ssv_g
+ssv_w
+        jsr song_io_begin
+        lda #<song_fname        ; the loaded song's own file name
+        ldy #>song_fname
+        ldx #8                  ; OPEN for write
+        jsr song_open
+        bmi ssv_err
+        ldx #$10
+        lda #11                 ; PUT BYTES: the whole file
+        sta ICCOM,x
+        lda #<song_buf
+        sta ICBAL,x
+        lda #>song_buf
+        sta ICBAH,x
+        lda song_flen
+        sta ICBLL,x
+        lda song_flen+1
+        sta ICBLH,x
+        jsr CIOV
+        bmi ssv_err
+        ldx #txt_ssaved-txt_serr
+        bne ssv_fl
+ssv_err
+        ldx #0                  ; "ERROR "
+ssv_fl
+        lda song_ld             ; flash it on the loaded song's menu entry
+        jsr mul6
+        tay
+        lda #6
+        sta tmp2
+ssv_f
+        lda txt_serr,x
+        sta song_names,y
+        inx
+        iny
+        dec tmp2
+        bne ssv_f
+        lda #75                 ; ~1.5 s, then song_sel_tick puts the name back
+        sta song_flash
+        jmp song_io_end
+
+; menu entry song_ld shows its file name again (the first 6 characters)
+song_nm_restore
+        lda song_ld
+        jsr mul6
+        tay
+        lda song_ld
+        sec
+        sbc #1
+        asl
+        asl
+        asl
+        tax
+        lda #6
+        sta tmp2
+snr_l
+        lda song_files,x
+        jsr song_scr
+        sta song_names,y
+        inx
+        iny
+        dec tmp2
+        bne snr_l
+        lda #$FF
+        sta prev_disp+SONG_IDX
+        rts
 
 ; open IOCB #1: A/Y = name, X = ICAX1 (4 read, 6 directory); N set on error
 song_open
@@ -745,13 +878,14 @@ song_ext   .byte 'SNG'
 song_dotext .byte '.SNG',$9B
 song_magic .byte 'SNG1'
 txt_serr   .byte "ERROR "
+txt_ssaved .byte "SAVED "
 txt_off    .byte "OFF   "
 txt_none   .byte "NONE  "
 txt_nodisk .byte "NODISK"
 
 txt_song   .byte "SONG",$FF
 txt_bass   .byte "BASS",$FF
-hint_d5    .byte "START=PLAY  RETURN=LOAD/READ DISK",$FF
+hint_d5    .byte "START=PLAY RETURN=LOAD SHIFT+S=SAVE",$FF
 
 ; ---- runtime-only RAM (not part of the file) ----
 song_fname = *                  ; "D:" + 8 + ".SNG" + EOL (16)

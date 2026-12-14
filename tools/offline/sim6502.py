@@ -376,6 +376,8 @@ class Machine:
                         lines.append(f"  {b:<8}{e:<3} {len(self.disk[fn]) // 125 + 1:03d}")
                 lines.append("123 FREE SECTORS")
                 st.update(kind="dir", lines=lines, pos=0)
+            elif m[0x34A + x] == 8:                    # write: a new (or emptied) file
+                st.update(kind="write", name=name, data=bytearray())
             elif name in self.disk:
                 st.update(kind="file", data=self.disk[name], pos=0)
             else:
@@ -397,8 +399,12 @@ class Machine:
             m[0x348 + x], m[0x349 + x] = len(d) & 0xFF, len(d) >> 8
             if len(d) < ln:
                 y = 136
+        elif cmd == 11 and st.get("kind") == "write":  # PUT BYTES
+            st["data"] += bytes(m[buf + i] for i in range(ln))
         elif cmd == 12:                                # CLOSE
-            self._iocb.pop(x, None)
+            w = self._iocb.pop(x, None)
+            if w and w.get("kind") == "write":
+                self.disk[w["name"]] = bytes(w["data"])
         else:
             y = 132 if self.disk is not None else 130  # invalid command / no device
         self.cio_log.append((cmd, y))

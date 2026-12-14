@@ -475,6 +475,12 @@ A teraz najlepsze — **melodia gra Twoim bieżącym brzmieniem**. W trakcie gry
 
 **BASS** (obok SONG, skrót `B`) ustawia głośność basu; **OFF** go wyłącza.
 
+**Ustaw utwór po swojemu i zachowaj to.** W trakcie gry kręć gałkami, aż
+brzmienie Ci się spodoba (WAVEFORM, LFO, obwiednia, VOLUME, BASS…), potem wybierz
+**SONG** i naciśnij **Shift+S**: plik utworu na dysku zapamięta Twoje brzmienie (i
+ścieżkę perkusji z Twojej sekwencji, jeśli ją zrobiłeś). SONG mignie napisem
+**SAVED**; przy następnym wczytaniu utwór zabrzmi tak, jak go zostawiłeś.
+
 **Perkusja z KING lub TURCA:** te dwa utwory mają rytm perkusji. Przełącz
 **CLOCK** na **MIXED** w trakcie gry, a usłyszysz melodię z perkusją zamiast linii
 basu (MIXED nie ma basu: na Atari bas da się zagrać czysto tylko w 16-BIT).
@@ -527,6 +533,7 @@ Jeśli SONG pokazuje **NODISK**, syntezator nie znalazł stacji dysków (`D:`);
   presety z dysku)
 - **Return** na **SONG** — wczytuje pokazany utwór; na OFF ponownie czyta listę
   utworów z dysku
+- **Shift+S** na **SONG** — zapisuje bieżące brzmienie do wczytanego utworu
 
 **Joystick (port 1)**
 - Góra / Dół — wybierz regulator (podświetlenie się przesuwa; strony przeskakują

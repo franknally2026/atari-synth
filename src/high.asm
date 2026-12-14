@@ -556,6 +556,14 @@ hi_navkeys
         rts
 hn_n1
         ldx cur_param
+        cpx #SONG_IDX           ; Shift+S on SONG: save the sound into the song
+        bne hn_pre
+        cmp #$3E                ; S
+        bne hn_no
+        jsr song_save
+        sec
+        rts
+hn_pre
         cpx #PRESET_IDX         ; disk keys only while PRESET is selected
         bne hn_no
         cmp #$3E                ; S

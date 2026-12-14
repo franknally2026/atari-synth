@@ -32,6 +32,10 @@ Two parameters on the **Sequencer page**, in a row under the grid:
 - Every knob acts on the lead while it plays. `TEMPO` changes the song's
   speed, `OCTAVE` transposes the lead. You can play the keyboard over it.
 - Neither parameter is stored in presets (like `SWING`).
+- **Shift+S** on `SONG` saves the current sound into the loaded song: the
+  header's patch (the 21 preset values), the `BASS` byte and — with a pattern —
+  the groove, then the whole file (it is all in `song_buf`) is written back with
+  `PUT BYTES`. The cell flashes `SAVED` / `ERROR` for ~1.5 s.
 
 ## Song stream
 
@@ -44,6 +48,7 @@ the pattern's steps, not the song.
 |---|---|
 | `$00`–`$40` | lead note on, absolute note index 0–64 (replaces the previous lead note) |
 | `$41`–`$4F` | lead note on, A0–B1 (16-BIT range only; the engine's notes 65–79) |
+| `$50`–`$5F` | dynamics: the melody plays n levels below `VOLUME` (n = 0–15) from its next note |
 | `$80`–`$C0` | bass note on, index 0–64 |
 | `$C4`–`$D2` | bass note on, A0–B1 |
 | `$C1` | lead off |
@@ -69,7 +74,7 @@ A song = a 44-byte header + the stream:
 |---|---|---|
 | 0 | 6 | name (6 characters, shown on the panel) |
 | 6 | 21 | suggested patch, in preset order (incl. `TEMPO`, `DRUM`, `RHYTHM`) |
-| 27 | 1 | reserved (0) |
+| 27 | 1 | the song's `BASS` level (0 = leave `BASS` as it is) |
 | 28 | 16 | drum groove (drum-lane bytes; all 0 = none) |
 | 44 | … | stream |
 
@@ -121,6 +126,9 @@ pitch tables via `tools/synthtest/notes.py`):
   those tracks at each moment, the bass the lowest.
 - `--from` / `--to` (in quarter notes) cut an excerpt; `--transpose`;
   `--tempo BPM`; notes outside 0–64 are folded by octaves (and reported).
+- Dynamics: when the melody's MIDI velocities vary, they become `$50+n`
+  events (softest → `--dynamics-range` levels below `VOLUME`, default 6; loudest
+  → 0); `--no-dynamics` turns them off. `--bass-level` goes into header byte 27.
 - `--ramp BPM1:BPM2` writes `$C3` tempo events for an accelerando;
   `--ornament Q:OFFSETS` expands an ornament the MIDI doesn't contain (the
   Toccata's mordents) on every lead note starting at that time.
